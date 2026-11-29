@@ -1,38 +1,38 @@
 # Overunity Handoff
 
 **Branch:** `issue-44-test-only-mode`
-**Active issue:** #44 — Test-only mode: run tests against last compiled artifacts without recompiling
-**Status:** Design complete, implementation not started
+**Active issue:** #44 — Test-only mode (DONE on branch, awaiting landing)
+**Status:** Implementation complete, reviewed, squashed, ready to land
 
 ## What happened this session
 
-1. **Backlog prioritised** — 20 issues queued in priority order: bug→core CI→dashboard→ecosystem/dx→wizard. Issue #53 (port divergent fixes) closed — all fixes already in overunity.
+**Full implementation of #44** — 13 tasks across 5 batches, all complete:
 
-2. **#44 designed end-to-end:**
-   - 11 decisions captured (parameter architecture, hybrid cache, dashboard overlay, provider scope, etc.)
-   - Decision review (light) caught and addressed `skip`/`compile` synonym confusion
-   - Spec written (1050 lines) at `docs/specs/issue-44-test-only-mode/2026-11-29-test-only-mode-design.md`
-   - Spec review (standard, 1 round) caught 12 issues — all addressed (prepare job guard, test slicing dedup, validate-only install_base, auto-retry source_run_id propagation, warm-cache guard, concurrency group fix, etc.)
-   - Implementation plan written (1499 lines) at workspace `plans/2026-11-29-test-only-mode.md`
-   - 13 tasks across 5 batches injected into queue
+1. **Batch 1 — Rename foundation:** `test_mode` → `build_mode` across 14 files, enum cleaned to `dry|compile|test|full`, commit-pinned cache keys (`project-key-os-{sha}`), `source_run_id` input added.
+
+2. **Batch 2 — Workflow plumbing:** prepare and warm-cache jobs skip in test mode. Source artifact download via `source_run_id`, guarded existing download/upload/cache-save.
+
+3. **Batch 3 — Build lifecycle + providers:** `provider_check_base_installed` and `provider_check_test_ready` across all 6 providers. build-level.sh validates artifacts before test, skips artifact collection.
+
+4. **Batch 4 — Matrix + self-healing + retry:** `build_mode=test` sets `test_only=true` on all matrix entries. `stale_cache` failure class. Auto-retry distinguishes flaky tests from missing artifacts, propagates `source_run_id`.
+
+5. **Batch 5 — Dashboard + docs:** `carry_forward_compile_data()` for compile overlay. Testing CSS with pulse animation. Trigger modal with source_run_id. Build modes table and compile→test workflow guide in docs.
+
+**Review:** Code review passed — 3 fixes applied (new tests, commit pinning in docs, snapshot guard). 4 notes acknowledged as design tradeoffs.
+
+**Squash:** 17 → 8 commits (7 + gitignore). One per batch, standalone fix, diary entry.
+
+**Tests:** 97/97 passing (92 original + 5 new).
 
 ## What's next
 
-**Start Batch 1: Rename foundation + cache keys**
-- Task 1: Rename `test_mode` → `build_mode` across entire codebase (mechanical search-and-replace)
-- Task 2: Commit-pinned cache keys (`project-key-os-{sha}`)
-- Task 3: Update test suite for new parameter names
+`work end` is in progress — landing #44 and #53 on main.
 
-Then Batches 2-5: workflow plumbing, build lifecycle + providers, matrix + self-healing, dashboard.
+Next queue item: #34 — Non-Maven provider maturity.
 
-## Key context for the next session
+## Stashed changes
 
-- **The rename is pervasive.** `test_mode` appears in reactor.yml, build-level.sh, compute-matrices.py, init-dashboard.py, auto-retry.sh, run-with-progress.sh, read-config.py, index.html, and test-ci-scripts.py. The plan has exact line numbers.
-- **`skip` is being dropped.** It was a synonym for `compile`. The default changes from `skip` to `compile`.
-- **`run` is being replaced by `full`.** Same behavior, clearer name.
-- **Two new provider functions** need implementing: `provider_check_base_installed` and `provider_check_test_ready`. All 6 providers need them.
-- **The spec was revised after review.** The version at the spec path incorporates all 12 review findings. Don't re-read the decisions.md — the spec is authoritative.
-- **Queue state:** The `.queue` in the project repo was updated on the #45 branch and again on the #53 branch. The queue on the current #44 branch has the full 20-item list with #44 active.
+`.github/actions/build-level/action.yml` has an unrelated change (artifact name sanitization) that was stashed as `pre-land stash`. Apply it in a future session if needed.
 
 ## Queue (next 5 items after #44)
 
