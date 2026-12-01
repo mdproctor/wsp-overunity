@@ -91,6 +91,18 @@
 **Exploration:** quick
 **Status:** captured
 
+## D11: Coordinator triggers parallel children, recursive via events
+
+**Choice:** Coordinator dispatches all direct children of a published repo in parallel; each child emits its own event on completion, driving the next generation recursively until leaf repos complete
+**Alternatives:**
+- Sequential dispatch — simpler but slower, no parallelism benefit
+- Full-graph pre-computation — dispatch all transitively affected repos at once with delays, but hard to handle failures
+**Rationale:** Matches the natural topology propagation. Each generation is independent. Deduplication at the coordinator prevents duplicate triggers when multiple parents publish in a window.
+**Trade-offs:** Multiple coordinator invocations per push (one per generation), but each is lightweight
+**Sources:** casehub cascade analysis, pipeline.yaml topology
+**Exploration:** quick
+**Status:** captured
+
 ## D10: Dependency graph derived from pipeline.yaml, not execution topology
 
 **Choice:** Flatten casehub-all's pipeline.yaml — strip slices, keep level dependency edges
