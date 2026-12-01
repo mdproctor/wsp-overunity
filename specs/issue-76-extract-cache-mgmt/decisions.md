@@ -103,6 +103,23 @@
 **Exploration:** quick
 **Status:** captured
 
+## D12: Cascade is opt-in with path-based intelligence
+
+**Choice:** Default no cascade. Intelligence layer classifies changes and suggests/auto-triggers cascade based on what changed.
+**Rules:**
+- **Never cascade:** `.md`, `docs/`, `.github/`, test files (`src/test/`) — these can't affect downstream builds
+- **Auto-cascade:** `pom.xml` / build config changes — dependency or version changes directly affect downstream compilation
+- **Suggest cascade:** `src/main/java` changes — subjective depending on the change type. Public API changes (interface signatures, public method contracts) likely need cascade; internal implementation changes likely don't. Reactor could report "Java source changed — add `[cascade]` if this affects downstream consumers"
+- **Override:** `[cascade]` in commit message forces cascade. `[no-cascade]` suppresses even when auto-cascade would trigger.
+**Alternatives:**
+- Always cascade (current behavior) — wasteful, most pushes don't affect downstreams
+- Always opt-in with no intelligence — safe but relies entirely on developer memory
+**Rationale:** Most changes to a repo don't affect its published API. Defaulting off with smart hints gives the developer control without requiring them to think about it on every push.
+**Trade-offs:** The "suggest" tier for Java changes is advisory, not enforced — a missed `[cascade]` means downstreams don't rebuild until the next full casehub-all run catches it. This is acceptable because casehub-all runs regularly.
+**Sources:** User insight on cascade selectivity
+**Exploration:** quick
+**Status:** captured
+
 ## D10: Dependency graph derived from pipeline.yaml, not execution topology
 
 **Choice:** Flatten casehub-all's pipeline.yaml — strip slices, keep level dependency edges
