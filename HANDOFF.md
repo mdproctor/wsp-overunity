@@ -1,43 +1,56 @@
 # Overunity Handoff
 
-**Branch:** `issue-77-local-backend` (on main — all work landed)
-**Active issue:** #74 — Move build history KV to R2
-**Status:** Not started. Queue advanced to #74 after landing #79, #80, #77.
+**Branch:** `issue-096-reactor-startup-failure` (stacked on `issue-094-single-repo-mode`)
+**Active issue:** #96 — reactor.yml startup_failure when called via workflow_call
+**Status:** Design and plan complete. Implementation not started.
 
 ## What happened this session
 
-**Implemented the entire cache architecture and topology-aware dispatch plan** — 10 tasks across 6 batches, covering #79, #80, #77, #81:
+**Implemented #94 (single-repo mode)** — 3 bug fixes + display name mapping:
+1. Synthetic pipeline L0→L1 (L0 was never consumed by any build job)
+2. Artifact download resilience (single-repo flag, continue-on-error)
+3. Artifact collection guard (skip prefix matching for repo `.`)
+4. Display names via `--repo-name` in compute-matrices.py
 
-1. **Batch 1 — Cache Foundation (#79):** Cache policy doc (`docs/cache-policy.md`), L1 audit of reactor.yml against 5 rules, `save-snapshot-cache.sh` with partial-save and regression guard, single-repo pipeline fixtures.
+5 new tests. All passing. #94 marked done.
 
-2. **Batch 2 — L2 Maven Proxy (#80):** Cloudflare Worker + R2 at `infrastructure/maven-proxy/`, `maven-proxy` config key in `read-config.py`, `configure-maven-proxy.py` for settings.xml generation, reactor.yml warm-cache integration.
+**Diagnosed #96 (startup_failure)** — root cause: undocumented ~500 expression
+limit for GitHub Actions reusable workflows. reactor.yml went from 495 expressions
+(working, Nov 28) to 524+ (broken) as features were added. The 7 identical level
+jobs create a 7× multiplier on every new expression.
 
-3. **Batch 3 — L3 Local Backend (#77):** `build-all.sh` for offline local builds with provider sourcing, topology extraction from pipeline.yaml, `--skip-tests`/`--head`/`--dry-run` support.
+**Designed fix for #96** — extract level execution into inner reusable workflow
+(`build-level.yml`). Reduces reactor.yml from 627 to ~317 expressions. Each level
+call passes 10 inputs via `workflow_call` (the limit), with read-config outputs
+packed into a JSON blob. Inner workflow unpacks in a resolve step.
 
-4. **Batch 4 — Cascade Intelligence (#81 part 1):** `classify-cascade.sh` with path rules and commit annotations (`[cascade]`/`[no-cascade]`). Webhook backend HMAC-SHA256 signing via `secret-name`. Finalize event emission with cascade metadata.
+Design review ran (Light) but timed out during verification.
 
-5. **Batch 5 — Coordinator (#81 part 2):** `extract-dep-graph.py` for POM dependency graph extraction. Dispatch coordinator Worker with Durable Object at `infrastructure/dispatch-coordinator/` — 30s batching, dedup, generation limit.
+## Commits on branch
 
-6. **Batch 6 — Migration (#81 part 3):** `check-cascade-migration.py` gate for detecting crude `repository_dispatch` patterns.
-
-**Tests:** 244/244 passing (was ~230 before session).
-
-**Squash:** 17 → 11 commits. Spec review iterations absorbed.
-
-**Landed:** #79, #80, #77 on main. Published to remote (11 commits).
-
-**Issues closed:** #79, #80, #81, #77, #76 (subsumed), #78 (prior session), #73 (prior session).
-
-**Issue hygiene:** Added scale/complexity labels to all 40 open issues.
+| SHA | Description |
+|-----|-------------|
+| b18c5a3 | wip(design): single-repo mode design spec for #94 |
+| e2ae2ed | fix: single-repo mode — L1 pipeline, artifact resilience, collection guard |
+| 970428e | feat: display names for single-repo builds via --repo-name |
+| 1fbffe5 | wip(design): reactor expression consolidation spec for #96 |
 
 ## What's next
 
-#74 — Move build history from KV to R2 (S/Med). Last item before epic #69 can close (along with #71).
+**Implement #96** — 3 batches in `/Users/mdproctor/claude/public/overunity/plans/2026-12-05-reactor-expression-consolidation.md`:
 
-## Queue (next 5 items)
+1. **TDD foundation** — expression count test (red until refactor), actionlint test
+2. **Create build-level.yml** — extract level template from level1 job
+3. **Refactor reactor.yml** — replace 7 inline level jobs with workflow calls
+
+Key files:
+- Spec: `docs/specs/issue-096-reactor-startup-failure/2026-12-05-reactor-expression-consolidation-design.md`
+- Plan: workspace `plans/2026-12-05-reactor-expression-consolidation.md`
+- Decisions: workspace `specs/issue-096-reactor-startup-failure/decisions.md`
+
+## Queue (next items)
 
 | # | Title | Scale | Complexity |
 |---|-------|-------|------------|
-| 74 | Move build history KV to R2 | S | Med |
-| 71 | Client-side phase batching | M | Med |
-| — | Queue ends here for this branch | | |
+| 96 | reactor.yml startup_failure via workflow_call | M | High |
+| 84 | Evaluate casehub pages-viz for dashboard charting | S | Med |
