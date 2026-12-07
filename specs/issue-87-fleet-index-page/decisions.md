@@ -10,64 +10,74 @@
 **Exploration:** quick
 **Status:** captured
 
-## D2: Aggregate fleet health formula
+## D2: Aggregate fleet health display
 
-**Choice:** Worst-of with breakdown — headline number is worst individual pipeline health, with a summary row showing how many are healthy/warning/critical
+**Choice:** Breakdown-first with worst-pipeline callout — the "9/10 healthy, 1 degraded" breakdown is the headline. The worst pipeline's score is shown as a callout ("worst: pipeline-X at 45") rather than claiming to be "fleet health."
 **Alternatives:**
-- Pure worst-of — no context on whether the problem is isolated or widespread
+- Pure worst-of as headline — chronically noisy at scale (P(any degraded) → 1 as fleet grows)
 - Weighted average — can hide a failing pipeline behind healthy ones
-**Rationale:** Fleet index is a monitoring page — worst-of ensures nothing hides. Breakdown row prevents alarm fatigue by showing scope ("9/10 healthy, 1 degraded").
-**Trade-offs:** Headline number can look bad when only one pipeline is degraded, but breakdown mitigates this
-**Sources:** issue #87 body
+- Percentile-based (p10/p25) — more statistically robust but harder to explain
+**Rationale:** The breakdown communicates fleet state more clearly than any single number. The worst-pipeline callout ensures nothing hides without making the headline chronically alarming.
+**Trade-offs:** No single "fleet health number" — harder to track over time, but the per-pipeline health scores from #25 already provide that at the pipeline level
+**Sources:** issue #87 body, review R1-03 (worst-of noise analysis)
 **Exploration:** quick
-**Status:** captured
+**Status:** revised (was worst-of headline; reviewer identified chronic noise at scale)
+**Depends on:** D3
 
-## D3: Per-pipeline health score calculation
+## D3: Per-pipeline health score source
 
-**Choice:** Composite with penalties — base from pass rate, penalties for leading indicators
+**Choice:** Use the existing `/storage/health-score` endpoint from #25 — no new formula
 **Alternatives:**
-- Pass rate only — simple but trailing indicator, misses "passing but degrading" pipelines
-**Rationale:** Health score's value is early warning. Flaky count and negative trend are leading indicators of future failures. Penalties are tunable constants.
-**Trade-offs:** More complex, penalties are somewhat arbitrary (tunable later)
-**Sources:** existing dashboard data: pass rate, flaky rate, duration, trend per topology
+- New composite formula (pass rate + ad-hoc penalties) — duplicates existing system, ignores heal effectiveness and time stability, uses build-count windows instead of time windows, creates divergent scores between fleet index and per-topology dashboard
+**Rationale:** The existing health score system already computes a 4-component weighted score (0.4×pass_rate + 0.25×heal_effectiveness + 0.2×time_stability + 0.15×(1-flaky_rate)) with configurable time windows, weight redistribution when heal data is absent, and graceful degradation. It returns thresholds in the response payload. Using it ensures coherence between fleet and per-topology views.
+**Trade-offs:** Requires Turso storage backend — sources without it won't have health scores (addressed by D6)
+**Sources:** assemble-storage-payload.py:168, Turso Worker index.js:251-364, issue #25 spec, review R1-01
 **Exploration:** quick
-**Status:** captured
-
-### Formula
-
-```
-base = pass_rate(last 10 builds) * 100     // 0–100
-penalty_flaky = -5 * builds_with_flaky      // builds in last 10 that had flaky tests
-penalty_trend = -10 if trend < 0            // recent 5 worse than previous 5
-penalty_last_failed = -15 if last build failed
-health = clamp(base + penalties, 0, 100)
-```
+**Status:** revised (was new formula; reviewer identified existing health score system from #25)
 
 ## D4: Alert thresholds
 
-**Choice:** Three-tier — healthy (>=80, green), warning (50-79, yellow), critical (<50, red)
+**Choice:** Use existing thresholds from the health score endpoint: healthy >= 80 (green), warning >= 60 (yellow), critical < 60 (red)
 **Alternatives:**
-- Binary healthy/degraded — doesn't distinguish "slightly off" from "completely broken"
-**Rationale:** Maps to existing dashboard color scheme. Right granularity for monitoring — "keep an eye on this" vs "drop everything."
-**Trade-offs:** Two thresholds to tune instead of one
-**Sources:** existing CSS variables: --green, --yellow, --red
+- New thresholds (50/80) — contradicts existing per-topology dashboard, creates coherence bug where same pipeline shows different alert state in different views
+**Rationale:** Health score endpoint already returns thresholds in the response payload. Using them ensures visual consistency across fleet and per-topology views.
+**Trade-offs:** None — strictly better to reuse than diverge
+**Sources:** Turso Worker index.js:362 (thresholds: { green: 80, yellow: 60 }), review R1-02
 **Exploration:** quick
-**Status:** captured
+**Status:** revised (was 50/80; reviewer identified existing thresholds at 60/80)
+**Depends on:** D3
 
 ## D5: Fleet index layout
 
-**Choice:** Insert new elements into existing sources landing in visual priority order
-**Alternatives:** None considered — natural insertion points are unambiguous
-**Rationale:** Slots into existing structure without rearrangement.
-**Trade-offs:** None significant
-**Sources:** index-pages.html sources-landing section
+**Choice:** Visually separated fleet health card at top, federation comparison below
+**Alternatives:**
+- Interleave health elements into existing sources landing structure — conflates fleet monitoring with data federation, no visual separation between concerns
+**Rationale:** Fleet health (monitoring) and federation comparison (analytics) are related but distinct concerns. Visual separation keeps each readable. Health card above source pills means it's always visible regardless of source filtering.
+**Trade-offs:** Slightly taller page — but the health card only shows when federated (multiple sources)
+**Sources:** index-pages.html sources-landing section, review R1-04, R1-05
 **Exploration:** quick
-**Status:** captured
+**Status:** revised (was interleaved insertion; reviewer identified conflation of concerns)
+**Depends on:** D1
 
 ### Layout order
 
-1. Alert banner (top, only when warning/critical exist) — lists affected pipelines, critical first
-2. Stats bar — extend existing with fleet health score (worst-of, color-coded)
-3. Breakdown row — "9/10 healthy, 1 degraded" with colored dots
+1. Fleet health card (always visible when federated):
+   - Alert banner (only when warning/critical exist) — lists affected pipelines, critical first
+   - Breakdown headline: "9/10 healthy, 1 degraded" with colored dots
+   - Worst-pipeline callout (if any degraded)
+2. Source filter pills (unchanged)
+3. Overview stats card — extend with per-source health indicator
 4. Topology cards — add health badge + color-coded left border + "last built" timestamp
-5. Rankings table + charts — unchanged
+5. Rankings table — add health score column alongside existing pass rate, duration, flaky, trend
+6. Comparative charts — unchanged
+
+## D6: Graceful degradation for missing health data
+
+**Choice:** Sources without Turso storage show "—" for health score. Fleet aggregation only considers pipelines with available scores. Breakdown distinguishes "no data" from "healthy" (e.g. "7/8 healthy, 1 degraded — 2 no data").
+**Alternatives:** None — graceful degradation is the only viable approach for mixed-backend fleets
+**Rationale:** The federated dashboard already handles mixed availability for other data. Health scores follow the same pattern.
+**Trade-offs:** Fleet breakdown may show "no data" count which could confuse users unfamiliar with the backend requirements
+**Sources:** #101 federated dashboard spec, review R1-07
+**Exploration:** quick
+**Status:** captured
+**Depends on:** D3
