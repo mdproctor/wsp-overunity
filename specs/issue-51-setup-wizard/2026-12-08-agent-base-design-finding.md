@@ -160,13 +160,47 @@ projects: pick your starting profile, add capabilities, get a configured
 project. The casehub equivalent of Spring Initializr, but
 capability-driven.
 
+## MekProto — The Mechanical Leaf
+
+MekProto's floor is **worker**: the foundation primitive for automated
+task execution (Worker, WorkerFunction, Capability, Exchange). 15 types.
+Originally extracted from engine-api as a shareable foundation primitive.
+
+Work (human task lifecycle) is orthogonal to worker (automated
+execution). Both build on platform independently:
+
+```
+platform
+├── worker              → machines execute tasks
+├── work                → humans manage tasks
+├── worker + work       → humans delegate to machines
+├── + engine            → orchestrate with cases and plans
+└── each independently useful
+```
+
+MekProto's leaf is small by design — it's the atom. Engine wraps it
+with case-aware provisioning and dispatch. The wrapping IS engine.
+
+## Open: Module/Repo Organisation
+
+The architectural principles are established:
+- Independent capability layers, pay for what you use
+- Module boundaries provide dependency isolation regardless of repo
+- engine-api needs internal decomposition (planning, task-api,
+  worker-api as clean modules)
+- Platform is already large — avoid growing it further
+
+The specific repo/module organisation (merge worker back into engine?
+extract planning as a module? where does task-api live?) is an
+implementation decision for when someone sits down with the code.
+
 ## Next Steps
 
-1. **`platform-task-api` + `engine-planning` split** (platform + engine
-   repos) — extract shared task types to platform, plan types to new
-   engine module. No code changes, no package renames.
+1. **engine-api decomposition** — draw module boundaries for planning,
+   task-api, and worker within the engine reactor
 2. **NoosProto BOM** — curated dependency list as a Maven BOM artifact
-3. **Minimal MCP server** — register only the tools NoosProto needs
-4. **Conditional CDI activation** — guard engine/qhorus-dependent
+3. **MekProto BOM** — same, for the mechanical stack
+4. **Minimal MCP server** — register only the tools NoosProto needs
+5. **Conditional CDI activation** — guard engine/qhorus-dependent
    producers in `agency` module
-5. **Overunity wizard on NoosProto** — first consumer, proves the stack
+6. **Overunity wizard on NoosProto** — first consumer, proves the stack
