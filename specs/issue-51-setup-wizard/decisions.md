@@ -94,3 +94,16 @@
 **Sources:** casehub-all pipeline.yaml (engine test_slices: 3), generate-slices.py
 **Exploration:** quick
 **Status:** captured
+
+## D9: Console scope — three-layer model
+
+**Choice:** Management console with three layers: Topologies (1..N CI pipelines), Infrastructure (deployed backends), Dashboards (custom views from data sources)
+**Alternatives:**
+- Single-topology wizard — doesn't support multi-project management
+- CI-only console — misses infrastructure deployment and dashboard management
+**Rationale:** Users need to manage multiple projects' CI pipelines, deploy and configure shared backend infrastructure (Workers, Turso, R2), and create custom dashboard deployments that aggregate data across projects. The console owns the full lifecycle.
+**Trade-offs:** Larger surface area. #45 delivers the shell and topology layer; infrastructure (#47) and dashboard management (new issue?) come later.
+**Depends on:** D5 (management console), D6 (topology as primary view)
+**Sources:** Existing federated dashboard feature (#101), multi-topology dashboard (#95), casehub-all production deployment
+**Exploration:** quick
+**Status:** captured
