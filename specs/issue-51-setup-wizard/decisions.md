@@ -107,3 +107,16 @@
 **Sources:** Existing federated dashboard feature (#101), multi-topology dashboard (#95), casehub-all production deployment
 **Exploration:** quick
 **Status:** captured
+
+## D10: Extension awareness — build-time manifest
+
+**Choice:** Generate `extensions-manifest.json` at webpack build time by scanning `scripts/providers/` and `scripts/backends/`
+**Alternatives:**
+- Hardcoded lists — breaks when new providers/backends are added
+- Runtime filesystem scan only — doesn't work in browser mode
+**Rationale:** Overunity's extension architecture is pluggable: providers and backends are drop-in folders with INTERFACE.md contracts. The wizard must discover and present available extensions dynamically. A build-time manifest works in all runtime modes (browser, Electron, download).
+**Trade-offs:** Manifest is stale until rebuild. Electron mode can supplement with live scan.
+**Depends on:** D1 (framework), D9 (console scope)
+**Sources:** scripts/providers/INTERFACE.md, scripts/backends/dashboard/INTERFACE.md
+**Exploration:** quick
+**Status:** captured
