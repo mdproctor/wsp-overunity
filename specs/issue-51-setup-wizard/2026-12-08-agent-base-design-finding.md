@@ -1,4 +1,4 @@
-# Design Finding: CaseHub Agent Base
+# Design Finding: NoosProto & MekProto — CaseHub's Foundational Stacks
 
 **Date:** 2026-12-08
 **Origin:** Brainstorming for overunity #46 (GitHub org scanning)
@@ -12,15 +12,23 @@ OAuth, avatar, playbooks) but not the full platform. This surfaced a
 broader architectural question: what is the smallest casehub stack that
 gives you a working LLM-powered tool?
 
+The answer is two foundational stacks named from Greek:
+
+- **NoosProto** (νόος + πρῶτος) — "first mind." The AI/agency stack.
+- **MekProto** (μηχ- + πρῶτος) — "first machine." The mechanical/engine stack.
+
+`casehub-noosproto` / `casehub-mekproto` — paired, scannable, and in
+the same naming family as eidos (εἶδος) and qhorus (χορός).
+
 ## Finding: Independent Capability Layers
 
-CaseHub is not a diamond with two fixed bases — it is a flat capability
-layer where every module is independently composable on top of platform:
+CaseHub is a flat capability layer where every module is independently
+composable on top of platform:
 
 ```
 platform (floor — auth, service connections)
   │
-  ├── + mcp + connectors + avatar  → agent-ready
+  ├── + mcp + connectors + avatar  → agent-ready (NoosProto)
   ├── + engine                     → rule-ready
   ├── + ledger                     → audit-ready
   ├── + work                       → case-ready
@@ -31,23 +39,24 @@ platform (floor — auth, service connections)
 ```
 
 No prescribed bundles. An agent that needs work tracking but not engine?
-Agent base + work. A mechanical system with LLM-assisted monitoring?
+NoosProto + work. A mechanical system with LLM-assisted monitoring?
 Engine + MCP. Each capability is independent.
 
-### Common Starting Profiles (presets, not constraints)
+### Starting Profiles (presets, not constraints)
 
-**Agent profile:** platform + mcp + connectors + avatar + playbooks.
+**NoosProto:** platform + mcp + connectors + avatar + playbooks.
 The floor for LLM-powered tools. First consumer: overunity wizard.
 
-**Mechanical profile:** platform + engine + ledger + work. The floor
-for rule-driven process automation.
+**MekProto:** platform + engine + ledger + work. The floor for
+rule-driven process automation.
 
 These are convenience presets in the project configurator, not
-architectural boundaries.
+architectural boundaries. Named from Greek to match the casehub family
+(eidos, qhorus): noos (νόος, mind) and mek (μηχ-, machine).
 
 ## Design Principle: Pay for What You Use
 
-The agent base is the floor. Everything else is opt-in:
+NoosProto is the floor. Everything else is opt-in:
 
 | Add this module | You get |
 |-----------------|---------|
@@ -60,72 +69,104 @@ The agent base is the floor. Everything else is opt-in:
 | + eidos         | Agent descriptors, capabilities, identity |
 | + qhorus        | Multi-agent channels, deliberation protocols |
 
-No module in the base should transitively force you to pay for a
+No module in the stack should transitively force you to pay for a
 capability you haven't opted into.
 
-## Key Finding: No Maven Split Needed
+## The Naming Family
 
-Initial analysis suggested agency-core needed splitting because it
-imports from engine-api, work-api, eidos-api, and qhorus-api. However:
+| Name | Greek | Meaning | CaseHub role |
+|------|-------|---------|--------------|
+| **Eidos** | εἶδος | Form, idea | Identity and domain model |
+| **Qhorus** | χορός (stylized) | Chorus, many voices | Messaging and channels |
+| **NoosProto** | νόος + πρῶτος | First mind | AI/agency foundation |
+| **MekProto** | μηχ- + πρῶτος | First machine | Mechanical/engine foundation |
 
-1. **All imports are API jars** — pure interfaces and records with no
-   runtime dependency. `DagPlan` is a record with `topologicalSort()`.
-   `TaskNode` is a sealed interface. These are lightweight.
+## NoosProto Modules
 
-2. **agency-core is framework-neutral** — described as "zero CDI, zero
-   Spring." Constructor-injected POJOs. You instantiate only the patterns
-   you need.
-
-3. **API jars are acceptable** — the user confirmed that lightweight API
-   classes from engine, work, eidos are fine. The concern is runtime
-   bloat, not interface jars.
-
-4. **CDI wiring needs conditional activation** — the `agency` module's
-   producers should guard against activating engine/qhorus-dependent
-   patterns when running in agent-base mode.
-
-## Proposed Agent Base Modules
-
-Pending dependency graph analysis (in progress):
+Dependency graph analysis (completed) shows the base at ~70-80 JARs
+(~30-40MB with Quarkus runtime, ~2-3MB casehub-specific code):
 
 ```
-Agent Base
-├── platform-mcp, platform-authn      ← MCP server, OAuth
-├── connectors-github, connectors-core ← GitHub API client
-├── agency-core                        ← all patterns, instantiate what you need
-├── agentic-yaml                       ← playbook orchestration
-├── avatar-yaml, speech-api            ← avatar rendering
-├── mosaic-core                        ← avatar UI component
-│
-├── engine-api    ┐
-├── work-api      │ lightweight API jars
-├── eidos-api     │ (interfaces/records,
-├── qhorus-api    ┘  no runtime)
-│
-└── NO engine, work, eidos, qhorus RUNTIME
+casehub-protagency
+├── platform-authn               ← OAuth, service connections
+├── platform-mcp                 ← MCP server, tool registration
+├── connectors-github            ← GitHub API client
+├── connectors-core              ← connector SPI + lifecycle
+├── agency-agentic-yaml          ← playbook orchestration
+├── agency-avatar-yaml           ← avatar rendering
+├── agency-speech-api            ← avatar speech pipeline
+├── mosaic-core                  ← avatar UI component
+└── lightweight API jars as needed (pay-for-what-you-use)
 ```
+
+No engine runtime, no work runtime, no ledger, no database.
+
+## Key Finding: One Module Split Needed
+
+`engine-api` is the only bloat vector. The plan types (`TaskNode`,
+`DagPlan`, `DecompositionStrategy`) are pure records/interfaces, but
+they share a module with `engine-schema` which drags in `jsonschema2pojo`
+(a code generator pulling javaparser, gson, joda-time — ~30 extra JARs).
+
+### The split: `engine-planning` + `platform-task-api`
+
+`TaskDescriptor` ("Shared behavioral interface for any coordination
+model's unit of work") belongs in platform — it's a generic task
+contract used by both engine and agency.
+
+```
+              platform-task-api (~5 types)
+              TaskDescriptor, ExecutorRef, TaskStatus, TaskSnapshot
+              ↗              ↖
+    engine-planning           engine-api (~535 types)
+    (~45 types)               Cases, goals, workers, SPIs
+    TaskNode, DagPlan,        depends on: platform-task-api,
+    DecompositionStrategy       engine-planning
+              ↑
+    agency-core (opt-in, NOT in NoosProto base)
+```
+
+No circular deps, no reverse deps. Names describe capabilities:
+`platform-task-api` is "what a task looks like,"
+`engine-planning` is "how to plan and decompose tasks."
+
+NoosProto does NOT need `engine-planning` — it's opt-in for
+applications that want HTN decomposition.
+
+### Naming principle: self-describing capabilities
+
+Modules named by what they DO, not which layer they're in:
+
+| Old name | Concern | Capability name |
+|----------|---------|-----------------|
+| Part of `engine-api` | Task planning, DAGs | `engine-planning` |
+| Part of `engine-api` | Task descriptors | `platform-task-api` |
+| Part of `engine-api` | Case model, rules | stays `engine-api` |
+
+Agency already follows this pattern: `summarisation-api`, `speech-api`,
+`avatar-yaml`, `agentic-yaml`. The principle extends to engine and
+platform.
+
+### `mcp-server-connectors` (324 deps) — excluded
+
+Pulls ALL 15 connector SPIs to expose 130+ MCP tools. NoosProto only
+needs project-github. Build a minimal MCP server that registers just
+the tools needed.
 
 ## Project Configurator
 
-A tool (potentially running on the agent base itself) that helps
-assemble casehub projects: pick your base, add modules, get a configured
-project with the right BOM. The casehub equivalent of Spring Initializr,
-but capability-driven.
-
-## Open Questions
-
-1. What is the actual transitive dependency footprint of the agent base?
-   (dependency graph analysis in progress)
-2. Are there any modules in the chain that drag in heavy runtimes
-   transitively? Those would need splitting.
-3. What does the conditional CDI activation look like for agent-base
-   mode? (`@IfBuildProfile`, optional injection, or separate wiring module?)
-4. Where does the agent base BOM artifact live? (parent repo? new repo?)
+A tool (running on NoosProto itself) that helps assemble casehub
+projects: pick your starting profile, add capabilities, get a configured
+project. The casehub equivalent of Spring Initializr, but
+capability-driven.
 
 ## Next Steps
 
-- Complete dependency graph analysis
-- File issues: agent base BOM, conditional CDI activation, overunity
-  wizard on agent base
-- Design the project configurator concept
-- Use overunity wizard as first agent base consumer
+1. **`platform-task-api` + `engine-planning` split** (platform + engine
+   repos) — extract shared task types to platform, plan types to new
+   engine module. No code changes, no package renames.
+2. **NoosProto BOM** — curated dependency list as a Maven BOM artifact
+3. **Minimal MCP server** — register only the tools NoosProto needs
+4. **Conditional CDI activation** — guard engine/qhorus-dependent
+   producers in `agency` module
+5. **Overunity wizard on NoosProto** — first consumer, proves the stack
