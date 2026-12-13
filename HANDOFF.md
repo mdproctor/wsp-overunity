@@ -1,29 +1,25 @@
-# Handover — IN PROGRESS
-
-## Active Branch
-
-`issue-122-test-topology-visual-tests` (overunity)
+# Handover — LANDED ✓
 
 ## Completed This Session
 
-**#122 — visual tests: test topology to prevent production KV contamination**
+Branch `issue-122-test-topology-visual-tests` landed to overunity main.
 
-Commit `e3279e4` on casehub-all main:
+**#122 — Dashboard visual tests: test topology to prevent production KV contamination**
 
-- `docs/worker/test-dashboard-visual.mjs` — `TOPOLOGY` changed from `casehub-all` to `casehub-all-test`; added `TEST_WORKER_URL`; `loadPage` now passes `?worker=<TEST_WORKER_URL>` so the local dashboard reads from the test topology
-- `docs/index.html` — `WORKER_URL` now reads from `?worker=` query param (falls back to hardcoded default), enabling tests to point the dashboard at any topology without touching production
-- `docs/worker/package.json` — visual tests added to `predeploy`; `npm run deploy` now runs all 3 test suites automatically
+Commit `e3279e4` on casehub-all main (3 files):
+- `docs/worker/test-dashboard-visual.mjs` — `TOPOLOGY` → `casehub-all-test`; `loadPage` passes `?worker=` to redirect dashboard reads to test topology
+- `docs/index.html` — `WORKER_URL` reads from `?worker=` query param (falls back to default)
+- `docs/worker/package.json` — visual tests added to `predeploy`; `npm run deploy` now runs all 3 suites
 
-Visual test run_ids `99990001–99990004` now inject into `casehub-all-test` only. Production `casehub-all` KV is never touched.
+Visual tests no longer touch production `casehub-all` KV. Test data (`run_id=99990001–99990004`) goes to `casehub-all-test` only.
 
 ## What's Next
 
-- Close overunity #122 (work is done on the casehub-all side, no overunity code changes needed)
-- Next issue from queue
+Queue is drained. Run `work find` to discover new issues, or start the next priority manually.
 
 ## References
 
 | Item | Path |
 |------|------|
-| Changed files | `casehub/all/docs/worker/test-dashboard-visual.mjs`, `casehub/all/docs/index.html`, `casehub/all/docs/worker/package.json` |
-| Commit | `e3279e4` on casehub-all main |
+| Diary | `blog/2026-12-13-test-topology-visual-tests.md` |
+| Dashboard worker | `casehub/all/docs/worker/` |
