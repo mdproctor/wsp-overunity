@@ -1,0 +1,131 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 460" font-family="'SF Mono','Cascadia Code','Fira Code',monospace" font-size="13">
+  <rect width="800" height="460" fill="#0d1117"/>
+
+  <!-- Title -->
+  <text x="400" y="32" text-anchor="middle" fill="#e6edf3" font-size="16" font-weight="700">Turso Storage Data Flow — Before &amp; After Fix</text>
+
+  <!-- BEFORE section -->
+  <text x="200" y="65" text-anchor="middle" fill="#f59e0b" font-size="14" font-weight="700">BEFORE (broken)</text>
+
+  <!-- CI Build -->
+  <rect x="20" y="80" width="140" height="40" rx="6" fill="#161b22" stroke="#30363d" stroke-width="1"/>
+  <text x="90" y="105" text-anchor="middle" fill="#e6edf3">CI Build</text>
+
+  <!-- Arrow CI → Turso Worker -->
+  <line x1="160" y1="100" x2="210" y2="100" stroke="#30363d" stroke-width="1.5" marker-end="url(#arrow-grey)"/>
+  <text x="185" y="93" text-anchor="middle" fill="#7d8590" font-size="10">flush</text>
+
+  <!-- Turso Worker (broken) -->
+  <rect x="210" y="80" width="160" height="40" rx="6" fill="#2d1a1a" stroke="#ef4444" stroke-width="1.5"/>
+  <text x="290" y="98" text-anchor="middle" fill="#ef4444" font-size="11">overunity-turso</text>
+  <text x="290" y="113" text-anchor="middle" fill="#ef4444" font-size="10">CREATE TABLE fails</text>
+
+  <!-- Explanation bubble -->
+  <rect x="210" y="135" width="160" height="52" rx="4" fill="#1c1414" stroke="#ef4444" stroke-width="1"/>
+  <text x="290" y="152" text-anchor="middle" fill="#f59e0b" font-size="10">'commit' is reserved</text>
+  <text x="290" y="167" text-anchor="middle" fill="#7d8590" font-size="10">Column name collides</text>
+  <text x="290" y="182" text-anchor="middle" fill="#7d8590" font-size="10">with SQL keyword</text>
+
+  <!-- Silent OK response -->
+  <line x1="210" y1="100" x2="160" y2="100" stroke="#f59e0b" stroke-width="1.5" stroke-dasharray="4,3" marker-end="url(#arrow-yellow)"/>
+  <text x="185" y="80" text-anchor="middle" fill="#f59e0b" font-size="10">{ok:true} 🤥</text>
+
+  <!-- Dashboard Worker (broken) -->
+  <rect x="20" y="210" width="140" height="40" rx="6" fill="#161b22" stroke="#30363d" stroke-width="1"/>
+  <text x="90" y="228" text-anchor="middle" fill="#e6edf3" font-size="11">casehub-ci-dashboard</text>
+  <text x="90" y="243" text-anchor="middle" fill="#7d8590" font-size="10">no /storage/* routes</text>
+
+  <!-- Arrow Dashboard → Turso (direct fetch, broken) -->
+  <line x1="160" y1="230" x2="210" y2="230" stroke="#ef4444" stroke-width="1.5" stroke-dasharray="4,3"/>
+  <text x="185" y="220" text-anchor="middle" fill="#ef4444" font-size="10">fetch() ❌</text>
+  <text x="185" y="250" text-anchor="middle" fill="#ef4444" font-size="10">error 1042</text>
+
+  <!-- Dashboard UI (empty panels) -->
+  <rect x="210" y="210" width="160" height="40" rx="6" fill="#161b22" stroke="#30363d" stroke-width="1"/>
+  <text x="290" y="228" text-anchor="middle" fill="#7d8590" font-size="11">Dashboard panels</text>
+  <text x="290" y="243" text-anchor="middle" fill="#ef4444" font-size="10">hidden (no data)</text>
+
+  <!-- AFTER section -->
+  <text x="600" y="65" text-anchor="middle" fill="#22c55e" font-size="14" font-weight="700">AFTER (fixed)</text>
+
+  <!-- CI Build after -->
+  <rect x="420" y="80" width="140" height="40" rx="6" fill="#161b22" stroke="#30363d" stroke-width="1"/>
+  <text x="490" y="105" text-anchor="middle" fill="#e6edf3">CI Build</text>
+
+  <!-- Arrow CI → Turso Worker fixed -->
+  <line x1="560" y1="100" x2="610" y2="100" stroke="#22c55e" stroke-width="1.5" marker-end="url(#arrow-green)"/>
+  <text x="585" y="93" text-anchor="middle" fill="#22c55e" font-size="10">flush</text>
+
+  <!-- Turso Worker (fixed) -->
+  <rect x="610" y="80" width="160" height="40" rx="6" fill="#112218" stroke="#22c55e" stroke-width="1.5"/>
+  <text x="690" y="98" text-anchor="middle" fill="#22c55e" font-size="11">overunity-turso</text>
+  <text x="690" y="113" text-anchor="middle" fill="#22c55e" font-size="10">"commit" quoted ✓</text>
+
+  <!-- Fix note -->
+  <rect x="610" y="135" width="160" height="40" rx="4" fill="#0e1f14" stroke="#22c55e" stroke-width="1"/>
+  <text x="690" y="153" text-anchor="middle" fill="#22c55e" font-size="10">Column name quoted:</text>
+  <text x="690" y="170" text-anchor="middle" fill="#7d8590" font-size="10">"commit" TEXT NOT NULL</text>
+
+  <!-- Dashboard Worker (fixed - service binding) -->
+  <rect x="420" y="210" width="160" height="52" rx="6" fill="#112218" stroke="#22c55e" stroke-width="1.5"/>
+  <text x="500" y="228" text-anchor="middle" fill="#22c55e" font-size="11">casehub-ci-dashboard</text>
+  <text x="500" y="243" text-anchor="middle" fill="#22c55e" font-size="10">/storage/* proxied</text>
+  <text x="500" y="258" text-anchor="middle" fill="#22c55e" font-size="10">via [[services]] binding</text>
+
+  <!-- Service binding arrow -->
+  <line x1="580" y1="236" x2="610" y2="236" stroke="#3b82f6" stroke-width="1.5" marker-end="url(#arrow-blue)"/>
+  <text x="595" y="228" text-anchor="middle" fill="#3b82f6" font-size="10">env.TURSO</text>
+  <text x="595" y="253" text-anchor="middle" fill="#3b82f6" font-size="10">.fetch()</text>
+
+  <!-- Turso returns data -->
+  <line x1="610" y1="220" x2="580" y2="220" stroke="#22c55e" stroke-width="1.5" stroke-dasharray="4,3" marker-end="url(#arrow-green2)"/>
+  <text x="595" y="213" text-anchor="middle" fill="#22c55e" font-size="10">DORA/Health</text>
+
+  <!-- Dashboard UI (panels showing) -->
+  <rect x="420" y="310" width="160" height="52" rx="6" fill="#112218" stroke="#22c55e" stroke-width="1.5"/>
+  <text x="500" y="328" text-anchor="middle" fill="#22c55e" font-size="11">Dashboard panels</text>
+  <text x="500" y="343" text-anchor="middle" fill="#22c55e" font-size="10">CI Health: 73</text>
+  <text x="500" y="358" text-anchor="middle" fill="#22c55e" font-size="10">DORA / Flaky / Heal ✓</text>
+
+  <line x1="500" y1="262" x2="500" y2="310" stroke="#22c55e" stroke-width="1.5" marker-end="url(#arrow-green)"/>
+
+  <!-- Turso DB box -->
+  <rect x="610" y="210" width="160" height="40" rx="6" fill="#161b22" stroke="#a855f7" stroke-width="1.5"/>
+  <text x="690" y="228" text-anchor="middle" fill="#a855f7" font-size="11">overunity-storage</text>
+  <text x="690" y="243" text-anchor="middle" fill="#a855f7" font-size="10">Turso DB (libSQL)</text>
+
+  <!-- Arrow Turso Worker → DB -->
+  <line x1="690" y1="120" x2="690" y2="210" stroke="#a855f7" stroke-width="1.5" marker-end="url(#arrow-purple)"/>
+  <text x="715" y="170" text-anchor="middle" fill="#a855f7" font-size="10">INSERT</text>
+
+  <!-- Legend -->
+  <rect x="20" y="310" width="360" height="120" rx="6" fill="#161b22" stroke="#30363d" stroke-width="1"/>
+  <text x="200" y="332" text-anchor="middle" fill="#e6edf3" font-size="12" font-weight="700">Root Causes Fixed</text>
+  <text x="35" y="352" fill="#ef4444" font-size="11">1. 'commit' column: SQLite reserved word → CREATE TABLE failed silently</text>
+  <text x="35" y="370" fill="#ef4444" font-size="11">   flush returned {ok:true} but nothing was stored in Turso</text>
+  <text x="35" y="390" fill="#3b82f6" font-size="11">2. /storage/* proxy: direct fetch() blocked between same-account workers</text>
+  <text x="35" y="408" fill="#3b82f6" font-size="11">   Fix: [[services]] binding → env.TURSO.fetch() (service binding)</text>
+  <text x="35" y="426" fill="#22c55e" font-size="11">Result: 29 builds in Turso, DORA/Health/Flaky panels now live</text>
+
+  <!-- Arrow markers -->
+  <defs>
+    <marker id="arrow-grey" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto">
+      <path d="M0,0 L0,6 L8,3 z" fill="#30363d"/>
+    </marker>
+    <marker id="arrow-yellow" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto">
+      <path d="M0,0 L0,6 L8,3 z" fill="#f59e0b"/>
+    </marker>
+    <marker id="arrow-green" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto">
+      <path d="M0,0 L0,6 L8,3 z" fill="#22c55e"/>
+    </marker>
+    <marker id="arrow-green2" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto">
+      <path d="M0,0 L0,6 L8,3 z" fill="#22c55e"/>
+    </marker>
+    <marker id="arrow-blue" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto">
+      <path d="M0,0 L0,6 L8,3 z" fill="#3b82f6"/>
+    </marker>
+    <marker id="arrow-purple" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto">
+      <path d="M0,0 L0,6 L8,3 z" fill="#a855f7"/>
+    </marker>
+  </defs>
+</svg>
