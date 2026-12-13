@@ -1,29 +1,29 @@
-# Handover — LANDED ✓
+# Handover — IN PROGRESS
+
+## Active Branch
+
+`issue-122-test-topology-visual-tests` (overunity)
 
 ## Completed This Session
 
-Branch `issue-118-dashboard-compile-test-timing` landed to overunity main.
+**#122 — visual tests: test topology to prevent production KV contamination**
 
-**7 commits landed:**
-- `feat(#118)`: dashboard compile/test timing split — proportional volume bars with pills
-- `fix(#119,#120)`: Turso storage — service binding proxy, setup guide, verify script
-- `fix(#119,#120)`: quote 'commit' reserved word in builds table DDL and all SQL  
-- `test(#118,#119)`: TDD tests for timing split and turso worker
-- `fix(#118)`: only show timing bar when cs>0 or ts>0
-- `fix`: reactor.yml YAML dispatch error (batch-base-phases.py)
-- `docs`: dashboard worker deployment rules to CLAUDE.md
+Commit `e3279e4` on casehub-all main:
 
-**casehub.org/casehub-all/** — timing split deployed, Turso panels live (29 builds).
+- `docs/worker/test-dashboard-visual.mjs` — `TOPOLOGY` changed from `casehub-all` to `casehub-all-test`; added `TEST_WORKER_URL`; `loadPage` now passes `?worker=<TEST_WORKER_URL>` so the local dashboard reads from the test topology
+- `docs/index.html` — `WORKER_URL` now reads from `?worker=` query param (falls back to hardcoded default), enabling tests to point the dashboard at any topology without touching production
+- `docs/worker/package.json` — visual tests added to `predeploy`; `npm run deploy` now runs all 3 test suites automatically
+
+Visual test run_ids `99990001–99990004` now inject into `casehub-all-test` only. Production `casehub-all` KV is never touched.
 
 ## What's Next
 
-- **#122** — test topology for safe visual testing (avoid production KV contamination)
-  Filed in wizard sub-epic #51. Start with `work start overunity#122`.
+- Close overunity #122 (work is done on the casehub-all side, no overunity code changes needed)
+- Next issue from queue
 
 ## References
 
 | Item | Path |
 |------|------|
-| Diary | `blog/2026-12-13-turso-data-flow-fix.md` |
-| Dashboard worker README | `casehub/all/docs/worker/README.md` |
-| Turso storage guide | `overunity/docs/turso-storage.md` |
+| Changed files | `casehub/all/docs/worker/test-dashboard-visual.mjs`, `casehub/all/docs/index.html`, `casehub/all/docs/worker/package.json` |
+| Commit | `e3279e4` on casehub-all main |
