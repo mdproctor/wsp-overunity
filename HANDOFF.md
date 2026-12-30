@@ -1,9 +1,9 @@
-# Session Orientation: KIE pipeline — implement test level (kie-all#20)
+# Session Orientation: KIE pipeline — L3/L4 test levels implemented
 
 ## Active build to check first
 
 ```bash
-gh run view 52716653162 --repo kie-overunity/kie-all
+gh run view 52821526991 --repo kie-overunity/kie-all
 ```
 
 This build verifies the slice repin:
@@ -12,55 +12,99 @@ This build verifies the slice repin:
 
 Expected: slice-a drops from 29m31s to ~24m. New bottleneck slice-c ~27m. Total ~47m.
 
+After this build completes, trigger a fresh build to validate L3/L4 test levels:
+```bash
+gh workflow run CI --repo kie-overunity/kie-all -f build_mode=compile
+```
+
 ---
 
-## Next task: kie-all#20 — Test level
+## What was implemented this session: L3/L4 test levels (kie-all#20)
 
-**Issue:** https://github.com/kie-overunity/kie-all/issues/20
+Both levels use `mode: test` — a new overunity feature landed this session.
 
-Add a test level (L3) to the KIE pipeline that runs Maven tests in parallel slices.
+### Design rationale
 
-### Design
+**Key insight:** Test topology is flat. All JARs are pre-built in ~/.m2 (from
+augment+assemble). Module tests are independent — no compile-DAG constraints.
+Pure load-balancing by estimated test time.
+
+Each test runner gets ALL code (full checkout) but runs only a SUBSET of
+tests. The slice controls which tests EXECUTE, not which code is available.
+This avoids cross-runner dependency entirely.
+
+This is the right design for KIE's interconnected monorepo: isolation ("run
+only tests for what I changed") is not meaningful at this scale. Every change
+could affect 200+ downstream modules. Full-pipeline test validation is correct.
 
 ```
-L1: mvn install -T 1C (compile only, ~20m) → m2-L1-incubator-kie
+L2 (parallel after L1, 20m):
+  pnpm slices a/b/c/d  (~27m — builds all 145 pnpm packages)
+  augment+assemble     (~17m — Quarkus augmentation + assembly)
 
-L2 (parallel after L1):
-  pnpm slices a/b/c/d  (~27m, bottleneck)
-  augment+assemble     (~17m) → m2-L2-incubator-kie-augment-assemble
-                                 ↑ test slices depend ONLY on this
+L3 (after L2 at ~27m, parallel with L4):
+  java-test-slice-a  → mvn test -pl <~module subset> -DskipITs -fae
+  java-test-slice-b
+  java-test-slice-c
+  java-test-slice-d
 
-L3 (after augment+assemble completes at ~17m, via depends-on-runners):
-  test-slice-a  → mvn test -pl <subset> -DskipCompile=... [downloads m2-L2 artifact]
-  test-slice-b  → mvn test -pl <subset>
-  ...
+L4 (after L2 at ~27m, parallel with L3):
+  ts-test-slice-a  → pnpm run test --filter <package subset>
+  ts-test-slice-b
+  ts-test-slice-c
+  ts-test-slice-d
 ```
 
-The runner DAG (overunity#164) is already implemented. `depends-on-runners: [incubator-kie-augment-assemble]` makes test slices start at ~17m rather than waiting for pnpm to finish at ~27m.
+### What `mode: test` does (across all changed files)
 
-### Key design decisions
+**generate-slices.py:** `assign_test_modules` — flat bin-pack by estimated test
+time. Only modules with `src/test/` included. No base, no connected components.
+Skips aggregator XML generation (build-level.sh uses provider_test_slice_flags).
 
-**Known failures:** Use `-fae` (fail at end) so all tests run. Pipeline reports failures but does not gate on them. Many KIE tests will fail initially — that's expected.
+**compute-matrices.py:** Injects `test_only: true` into all matrix entries for
+`mode: test` levels. Relaxes the fully-pruned ValueError for such levels (OK
+when all stacks are runner-slots depending on a specific prior runner).
 
-**Resume:** If test-slice-b fails, resume re-runs only test-slice-b. The augment+assemble artifact (`m2-L2-incubator-kie-augment-assemble`) is already uploaded — test slices download it at start. No recompilation needed on resume.
+**build-level.sh:** When `TEST_ONLY=true` and slice mode: uses
+`provider_test_slice_flags` if available, else falls back to `provider_slice_flags`.
 
-**Compilation cannot be sliced:** The compile step (L1) is a single runner. Tests CAN be sliced because tests are independent per module. The boundary is correct: L1 compiles, L2 augments, L3 tests in parallel slices.
+**maven/provider.sh:** `provider_test_slice_flags` returns `-pl $modules` (no
+`-am`). `-am` would re-run ancestor module tests — wrong for test slicing where
+all JARs are pre-installed.
 
-**Maven test slicing:** Each test slice runs `mvn test -pl <subset> -DskipITs -DskipCompile` (or equivalent). The `-pl` subsets are discovered by `generate-slices.py` running against the Maven module list. With all JARs in `~/.m2` from the L2 augment artifact, Maven skips recompilation.
+**pnpm/provider.sh:** `provider_test_cmd` returns `pnpm run test`. Slice
+filters (`--filter ./pkg`) are appended by build-level.sh. pnpm 8+ accepts
+`--filter` after the subcommand.
 
-### Implementation steps
+### L3 flags (kie-all/docs/pipeline.yaml)
 
-1. Add `generate-slices.py` support for Maven test slicing (the pnpm slicer works; Maven may need a separate approach since module timing is unknown)
-2. Add L3 to `docs/pipeline.yaml` with:
-   ```yaml
-   - id: L3
-     slices: 4
-     depends-on-runners: [incubator-kie-augment-assemble]
-     repos: [incubator-kie]
-     level-flags: -DskipITs -fae ... [test flags]
-   ```
-3. Test: trigger a build and check that test slices start at ~17m (before pnpm finishes)
-4. Handle failures: ensure `-fae` causes all slices to complete even with test failures
+```yaml
+level-flags: -DskipITs=true -Dsurefire.redirectTestOutputToFile=true
+  -Dcheckstyle.skip=true -Dformatter.skip=true -Darchunit.skip=true
+  -Denforcer.skip=true -Dinvoker.skip=true -Darchetype.test.skip=true
+```
+
+`-fae` is built into `provider_test_cmd` (`mvn test -fae -T 1C --batch-mode -ntp`).
+
+---
+
+## Pending follow-up: depends-on-runners optimization for L3
+
+The current design has L3 (Java tests) depending on all of L2 (`depends-on: [L2]`).
+This means Java tests start at ~27m (after pnpm slices complete).
+
+The optimal design: L3 depends only on `augment+assemble` via `depends-on-runners`,
+starting Java tests at ~17m. This saves ~10m of wall-clock time.
+
+**Blocker:** When all stacks in a level have `depends-on-runners`, the level matrix
+is empty (fully pruned). reactor.yml gates downstream levels on `level3.result`.
+If level3 is skipped (empty matrix), it completes in <1s, so level4 could start
+before the runner-slots finish. Needs investigation into whether finalize waits
+for all runner-slots (it does, via `needs: [..., runner-slot-01...]`) vs whether
+L4's gate on L3.result is problematic if L3 is skipped/instant.
+
+The relaxed ValueError is already in place (this session's compute-matrices.py
+change). The remaining work is verifying the gating is correct.
 
 ---
 
@@ -68,11 +112,12 @@ The runner DAG (overunity#164) is already implemented. `depends-on-runners: [inc
 
 | Item | Status |
 |------|--------|
-| Total wall-clock | ~57m (pre-repin build), expect ~47m after repin |
+| Total wall-clock (expected) | ~47m (after slice repin) + tests |
 | L1 (compile) | 20m — genuine floor |
-| L2 pnpm bottleneck | 29m (pre-repin), expect 27m after |
-| L2 augment+assemble | 17m22s |
-| Test level (L3) | Not yet — this session's goal |
+| L2 pnpm bottleneck | ~27m (after repin, unverified) |
+| L2 augment+assemble | ~17m |
+| L3 Java tests | Implemented, needs first build validation |
+| L4 TS tests | Implemented, needs first build validation |
 
 ## Repos
 
@@ -81,9 +126,7 @@ The runner DAG (overunity#164) is already implemented. `depends-on-runners: [inc
 | `mdproctor/overunity` | `/Users/mdproctor/claude/overunity` |
 | `kie-overunity/kie-all` | `/Users/mdproctor/claude/kie/kie-all` |
 
-## Key facts for next session
+## Commits this session
 
-- Runner DAG: `depends-on-runners:` at stack level, implemented in overunity, ready to use
-- augment+assemble artifact: `m2-L2-incubator-kie-augment-assemble` — uploaded by augment+assemble runner, downloaded by test slices
-- Tests skipped in L1/L2: all levels use `-DskipTests -DskipITs` — L3 is the first level that runs tests
-- Known failures expected: KIE is in migration; not all tests pass. Use `-fae`, report failures, don't gate.
+- **overunity** `f1c82831`: feat(test-levels): add mode: test for parallel test slicing
+- **kie-all** `234ca65`: feat(kie-all#20): add L3 (Java) and L4 (TypeScript) test levels
