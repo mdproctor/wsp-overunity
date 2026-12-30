@@ -1,123 +1,104 @@
-# Session Orientation: KIE pipeline — L3/L4 test levels implemented
+# Session Orientation: KIE pipeline — verify full build (52857217690)
 
-## Active build to check first
+## First thing to do
 
 ```bash
-gh run view 52821526991 --repo kie-overunity/kie-all
+gh run view 52857217690 --repo kie-overunity/kie-all
 ```
 
-This build verifies the slice repin:
-- `kie-sandbox-helm-chart` moved from slice-a (was 5m48s bottleneck) → slice-c
-- `bpmn-editor-standalone` pin removed (was leaking transitively into slice-a anyway)
+This build validates ALL fixes from the previous session. Expected:
+- L1 compile: ~26m
+- L2 pnpm slices: **~27m (not 1-2m)** — the slice-plan bug is fixed
+- augment+assemble (runner-slot): ~18m
+- L3 Java tests (runner-slots, starts at ~18m): ~2-5m each
+- L4 TS tests (after L2): depends on how many pnpm packages have `test` scripts
+- Total compile wall-clock: ~27m; full pipeline: ~50-60m
 
-Expected: slice-a drops from 29m31s to ~24m. New bottleneck slice-c ~27m. Total ~47m.
-
-After this build completes, trigger a fresh build to validate L3/L4 test levels:
-```bash
-gh workflow run CI --repo kie-overunity/kie-all -f build_mode=compile
-```
+If the build failed or unexpected, check: are L2 pnpm slices taking 20-30 minutes (good) or 1-2 minutes (bad — slice-plan still wrong)?
 
 ---
 
-## What was implemented this session: L3/L4 test levels (kie-all#20)
+## What was fixed this session (all in overunity)
 
-Both levels use `mode: test` — a new overunity feature landed this session.
+### 1. slice-plan overwrite bug (root cause of L2/L3 missing)
 
-### Design rationale
+`reactor.yml` called `generate-slices.py --level L2`, then `--level L3`, then `--level L4` in a loop. Each call overwrote `slice-assignments.json`. Only L4 survived. L2 and L3 pnpm/maven slices had no plan — jobs skipped all work in 1-2 minutes.
 
-**Key insight:** Test topology is flat. All JARs are pre-built in ~/.m2 (from
-augment+assemble). Module tests are independent — no compile-DAG constraints.
-Pure load-balancing by estimated test time.
+**Fix:** Call `generate-slices.py` once without `--level` to process all levels in one pass, writing a single JSON with all entries.
 
-Each test runner gets ALL code (full checkout) but runs only a SUBSET of
-tests. The slice controls which tests EXECUTE, not which code is available.
-This avoids cross-runner dependency entirely.
+### 2. pnpm test detection (wrong for TypeScript packages)
 
-This is the right design for KIE's interconnected monorepo: isolation ("run
-only tests for what I changed") is not meaningful at this scale. Every change
-could affect 200+ downstream modules. Full-pipeline test validation is correct.
+`assign_test_modules` checked for `src/test/` directories — a Maven convention. pnpm packages use `package.json` scripts, not `src/test/`. Only 4 Maven-hybrid packages (embedded Maven builds) were detected, not the actual TypeScript test suites.
 
-```
-L2 (parallel after L1, 20m):
-  pnpm slices a/b/c/d  (~27m — builds all 145 pnpm packages)
-  augment+assemble     (~17m — Quarkus augmentation + assembly)
+**Fix:** `has_test_sources()` function: checks `package.json` for a `test` script first; falls back to `src/test/` for Maven modules.
 
-L3 (after L2 at ~27m, parallel with L4):
-  java-test-slice-a  → mvn test -pl <~module subset> -DskipITs -fae
-  java-test-slice-b
-  java-test-slice-c
-  java-test-slice-d
+### 3. pnpm `provider_test_cmd` — `--if-present`
 
-L4 (after L2 at ~27m, parallel with L3):
-  ts-test-slice-a  → pnpm run test --filter <package subset>
-  ts-test-slice-b
-  ts-test-slice-c
-  ts-test-slice-d
-```
+`pnpm run test` exits non-zero if a package has no `test` script, failing the entire slice.
 
-### What `mode: test` does (across all changed files)
+**Fix:** `pnpm run --if-present test` skips packages without a test script silently.
 
-**generate-slices.py:** `assign_test_modules` — flat bin-pack by estimated test
-time. Only modules with `src/test/` included. No base, no connected components.
-Skips aggregator XML generation (build-level.sh uses provider_test_slice_flags).
+### 4. `OVERUNITY_BUILD_MODE` normalization
 
-**compute-matrices.py:** Injects `test_only: true` into all matrix entries for
-`mode: test` levels. Relaxes the fully-pruned ValueError for such levels (OK
-when all stacks are runner-slots depending on a specific prior runner).
+`build_mode=full` leaked into build scripts as `OVERUNITY_BUILD_MODE=full`. KIE's `build-kie-tools.sh` saw `full` and skipped the actual pnpm build.
 
-**build-level.sh:** When `TEST_ONLY=true` and slice mode: uses
-`provider_test_slice_flags` if available, else falls back to `provider_slice_flags`.
+**Fix:** `build-level.sh` exports `OVERUNITY_BUILD_MODE=compile` for all build levels (non-test-only), `test` for `mode: test` levels. `full` is a pipeline-level concept only.
 
-**maven/provider.sh:** `provider_test_slice_flags` returns `-pl $modules` (no
-`-am`). `-am` would re-run ancestor module tests — wrong for test slicing where
-all JARs are pre-installed.
+### 5. `module_graph.py` bare-version workspace deps
 
-**pnpm/provider.sh:** `provider_test_cmd` returns `pnpm run test`. Slice
-filters (`--filter ./pkg`) are appended by build-level.sh. pnpm 8+ accepts
-`--filter` after the subcommand.
+pnpm packages declaring workspace deps as bare version numbers (`"0.0.0"`) weren't detected. Dependency graph was sparse → 0 base modules → heavy packages like `dmn-editor-standalone` assigned to specific slices but rebuilt transitively on every runner (~10m redundant work per slice).
 
-### L3 flags (kie-all/docs/pipeline.yaml)
+**Fix:** `module_graph.py` detects deps where the declared version matches the target package's actual version (same-version monorepo pattern). Now detects 72 base modules (was 0).
 
-```yaml
-level-flags: -DskipITs=true -Dsurefire.redirectTestOutputToFile=true
-  -Dcheckstyle.skip=true -Dformatter.skip=true -Darchunit.skip=true
-  -Denforcer.skip=true -Dinvoker.skip=true -Darchetype.test.skip=true
-```
+### 6. mode: test levels + build_mode gating
 
-`-fae` is built into `provider_test_cmd` (`mvn test -fae -T 1C --batch-mode -ntp`).
+New pipeline feature for separate compile/test pipelines:
+- `mode: test` on a level: entries get `test_only: true`, calls `provider_test_cmd`, skips artifact collection
+- `build_mode=compile`: `mode: test` levels are absent from the DAG (don't run at all)
+- `build_mode=full`: compile levels + test levels both run
+- Level-level `depends-on-runners`: propagated to all slice entries → entire level becomes runner-slots
+- Fully-pruned constraint relaxed for `mode: test` levels (intentional — test failures don't gate downstream)
+
+### 7. `provider_test_slice_flags` (Maven)
+
+`mvn test -pl modules -am` would re-run ancestor module tests. For test-only slices with pre-built JARs in ~/.m2, `-am` is wrong.
+
+**Fix:** `provider_test_slice_flags` returns `-pl modules` without `-am`. Used by `build-level.sh` when `TEST_ONLY=true` in slice mode.
 
 ---
 
-## Pending follow-up: depends-on-runners optimization for L3
+## Current pipeline design (KIE)
 
-The current design has L3 (Java tests) depending on all of L2 (`depends-on: [L2]`).
-This means Java tests start at ~27m (after pnpm slices complete).
+```
+build_mode=compile (default, fast feedback):
+  L1 → L2 (pnpm slices ∥ augment+assemble)
+  Test levels absent from DAG.
 
-The optimal design: L3 depends only on `augment+assemble` via `depends-on-runners`,
-starting Java tests at ~17m. This saves ~10m of wall-clock time.
+build_mode=full (complete validation):
+  L1 → L2 (pnpm slices ∥ augment+assemble)
+              │                 │
+              │                 └─ runner-slots: L3 java tests (starts ~18m)
+              │
+              └─ L4: pnpm test slices (starts ~27m, parallel with L3)
+```
 
-**Blocker:** When all stacks in a level have `depends-on-runners`, the level matrix
-is empty (fully pruned). reactor.yml gates downstream levels on `level3.result`.
-If level3 is skipped (empty matrix), it completes in <1s, so level4 could start
-before the runner-slots finish. Needs investigation into whether finalize waits
-for all runner-slots (it does, via `needs: [..., runner-slot-01...]`) vs whether
-L4's gate on L3.result is problematic if L3 is skipped/instant.
-
-The relaxed ValueError is already in place (this session's compute-matrices.py
-change). The remaining work is verifying the gating is correct.
+Expected slice balance after module_graph.py fix (72 detected base modules):
+- Base runs on all 4 pnpm slices: ~? minutes (most of the heavy packages)
+- Slice-specific: should be much smaller and balanced
+- Target: all 4 slices completing in ~18-22m (from ~34m bottleneck before)
 
 ---
 
-## Current pipeline state
+## Docs updated this session
 
-| Item | Status |
-|------|--------|
-| Total wall-clock (expected) | ~47m (after slice repin) + tests |
-| L1 (compile) | 20m — genuine floor |
-| L2 pnpm bottleneck | ~27m (after repin, unverified) |
-| L2 augment+assemble | ~17m |
-| L3 Java tests | Implemented, needs first build validation |
-| L4 TS tests | Implemented, needs first build validation |
+All changes are universal to overunity — any consumer benefits:
+
+| Doc | What was updated |
+|-----|-----------------|
+| `scripts/providers/INTERFACE.md` | `provider_test_slice_flags`, `OVERUNITY_BUILD_MODE` env var |
+| `docs/reference/pipeline-format.md` | `mode: test`, level-level `depends-on-runners`, fully-pruned relaxation |
+
+---
 
 ## Repos
 
@@ -126,7 +107,14 @@ change). The remaining work is verifying the gating is correct.
 | `mdproctor/overunity` | `/Users/mdproctor/claude/overunity` |
 | `kie-overunity/kie-all` | `/Users/mdproctor/claude/kie/kie-all` |
 
-## Commits this session
+## Commits this session (overunity main)
 
-- **overunity** `f1c82831`: feat(test-levels): add mode: test for parallel test slicing
-- **kie-all** `234ca65`: feat(kie-all#20): add L3 (Java) and L4 (TypeScript) test levels
+```
+a36ca3b fix(slice-plan): generate all levels in one pass + pnpm test fixes + docs
+53da509 fix(build-mode): build scripts see compile/test, never full
+0dcc65d fix(pnpm/module-graph): detect workspace deps declared as bare version numbers
+37547571 feat(test-levels): build_mode gating + level-level depends-on-runners for slices
+f1c82831 feat(test-levels): add mode: test for parallel test slicing
+```
+</content>
+</invoke>
