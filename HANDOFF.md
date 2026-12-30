@@ -1,20 +1,78 @@
-# Session Orientation: KIE pipeline — 57m build, clean state
+# Session Orientation: KIE pipeline — implement test level (kie-all#20)
 
-## Current pipeline (working, latest successful build 52700814325)
+## Active build to check first
+
+```bash
+gh run view 52716653162 --repo kie-overunity/kie-all
+```
+
+This build verifies the slice repin:
+- `kie-sandbox-helm-chart` moved from slice-a (was 5m48s bottleneck) → slice-c
+- `bpmn-editor-standalone` pin removed (was leaking transitively into slice-a anyway)
+
+Expected: slice-a drops from 29m31s to ~24m. New bottleneck slice-c ~27m. Total ~47m.
+
+---
+
+## Next task: kie-all#20 — Test level
+
+**Issue:** https://github.com/kie-overunity/kie-all/issues/20
+
+Add a test level (L3) to the KIE pipeline that runs Maven tests in parallel slices.
+
+### Design
 
 ```
-L1: mvn install -T 1C -Dquarkus.build.skip=true -Dmaven.assembly.skip=true
-    (~20m — full reactor compile, all 656 modules, provides JARs for pnpm + Quarkus processors)
+L1: mvn install -T 1C (compile only, ~20m) → m2-L1-incubator-kie
 
-L2 (parallel runners, all after L1):
-  pnpm slice-a  (~25m after repin)   ┐
-  pnpm slice-b  (~24m)               │ all 4 download m2-L1-incubator-kie
-  pnpm slice-c  (~27m after repin)   │ for pnpm Maven sub-builds
-  pnpm slice-d  (~24m)               ┘
-  augment+assemble (~17m)  ← downloads L1 artifact, runs full mvn install -T 1C
+L2 (parallel after L1):
+  pnpm slices a/b/c/d  (~27m, bottleneck)
+  augment+assemble     (~17m) → m2-L2-incubator-kie-augment-assemble
+                                 ↑ test slices depend ONLY on this
 
-Total: ~20m (L1) + ~27m (L2) ≈ 47-50m  [actual run: 57m inc. finalize/overhead]
+L3 (after augment+assemble completes at ~17m, via depends-on-runners):
+  test-slice-a  → mvn test -pl <subset> -DskipCompile=... [downloads m2-L2 artifact]
+  test-slice-b  → mvn test -pl <subset>
+  ...
 ```
+
+The runner DAG (overunity#164) is already implemented. `depends-on-runners: [incubator-kie-augment-assemble]` makes test slices start at ~17m rather than waiting for pnpm to finish at ~27m.
+
+### Key design decisions
+
+**Known failures:** Use `-fae` (fail at end) so all tests run. Pipeline reports failures but does not gate on them. Many KIE tests will fail initially — that's expected.
+
+**Resume:** If test-slice-b fails, resume re-runs only test-slice-b. The augment+assemble artifact (`m2-L2-incubator-kie-augment-assemble`) is already uploaded — test slices download it at start. No recompilation needed on resume.
+
+**Compilation cannot be sliced:** The compile step (L1) is a single runner. Tests CAN be sliced because tests are independent per module. The boundary is correct: L1 compiles, L2 augments, L3 tests in parallel slices.
+
+**Maven test slicing:** Each test slice runs `mvn test -pl <subset> -DskipITs -DskipCompile` (or equivalent). The `-pl` subsets are discovered by `generate-slices.py` running against the Maven module list. With all JARs in `~/.m2` from the L2 augment artifact, Maven skips recompilation.
+
+### Implementation steps
+
+1. Add `generate-slices.py` support for Maven test slicing (the pnpm slicer works; Maven may need a separate approach since module timing is unknown)
+2. Add L3 to `docs/pipeline.yaml` with:
+   ```yaml
+   - id: L3
+     slices: 4
+     depends-on-runners: [incubator-kie-augment-assemble]
+     repos: [incubator-kie]
+     level-flags: -DskipITs -fae ... [test flags]
+   ```
+3. Test: trigger a build and check that test slices start at ~17m (before pnpm finishes)
+4. Handle failures: ensure `-fae` causes all slices to complete even with test failures
+
+---
+
+## Current pipeline state
+
+| Item | Status |
+|------|--------|
+| Total wall-clock | ~57m (pre-repin build), expect ~47m after repin |
+| L1 (compile) | 20m — genuine floor |
+| L2 pnpm bottleneck | 29m (pre-repin), expect 27m after |
+| L2 augment+assemble | 17m22s |
+| Test level (L3) | Not yet — this session's goal |
 
 ## Repos
 
@@ -23,52 +81,9 @@ Total: ~20m (L1) + ~27m (L2) ≈ 47-50m  [actual run: 57m inc. finalize/overhead
 | `mdproctor/overunity` | `/Users/mdproctor/claude/overunity` |
 | `kie-overunity/kie-all` | `/Users/mdproctor/claude/kie/kie-all` |
 
-## Key learnings from this session
+## Key facts for next session
 
-**Why L1 can't be eliminated:** pnpm workspace has hybrid packages (dmn-testing-models, drools-lsp, jbpm-*, extended-services-java, etc.) that embed `mvn clean install/verify` during their pnpm `build:prod` or `install` scripts. These need compiled KIE JARs in `~/.m2`. Without L1, they fail. Issue #19 closed with this finding.
-
-**Why L1 is 20m not 23m:** Old L1 used `-pl <656 modules> -am` which had overhead. Full reactor (no `-pl`, no `-am`) lets Maven parallelize the native dependency graph — same 656 modules, faster.
-
-**Why L1 at 20m is the floor:** Warm cache hits (355MB). The 20m is genuine Java compilation, not downloading. No easy wins without Develocity-style build acceleration.
-
-**Flag pollution bug (fixed):** `overunity.yaml build.flags` global Maven flags were leaking into pnpm providers via `matrix.level_flags || inputs.build_flags` fallback in `build-level.yml`. Fixed: `effective-flags` step now only passes global flags to Maven/Gradle providers.
-
-**Provider inheritance bug (fixed):** `extra-stacks` without explicit `provider:` inherited the level's provider (pnpm). Maven augment-assemble runner was running in pnpm mode. Fixed: added `provider: maven` to the extra-stack.
-
-**Slice-pins transitive leak (found in profiling):** `bpmn-editor-standalone` pinned to slice-d was also being built transitively in slice-a (something in slice-a depends on it). Removed the pin — slice-d no longer wastes 3m33s. The slice-a transitive build is unavoidable.
-
-**Actual slice-a bottleneck:** `kie-sandbox-helm-chart` (5m48s) was the heaviest package, not the pinned ones. Pinned to slice-c. `dmn-editor-standalone` (5m38s) correctly pinned to slice-a.
-
-## Slice-pins current state
-
-```yaml
-slice-pins:
-  packages/dmn-editor-standalone: a   # 5m38s leaf — slice-a
-  packages/kie-sandbox-helm-chart: c  # 5m48s — moved to slice-c (was slice-a bottleneck)
-  # bpmn-editor-standalone removed — transitive leak into slice-a, pin was counterproductive
-```
-
-## Open issues
-
-- **kie-all#20**: Test level — Maven test slices using runner DAG (#164). Design done (augment-assemble finishes at ~17m, test slices start there, don't wait for pnpm). Implementation pending.
-- **overunity#164**: Runner DAG landed in overunity. Not yet wired into kie-all (needs test level to exist first).
-- **overunity#165**: Fixed (skipped upstream levels no longer block downstream chain).
-
-## Infrastructure changes this session (all landed)
-
-| Change | Repo | What |
-|--------|------|------|
-| `extra-stacks` in compute-matrices | overunity | Add Maven runner to pnpm level |
-| `slice-pins` in generate-slices | overunity | Pin heavy packages to specific slices |
-| Slice-pin guards + integrity check | overunity | Warn on transitive leaks, assert no duplicates |
-| pnpm healthcheck: slice-pins validation | overunity | Structural config errors caught at commit time |
-| Flag pollution fix in build-level.yml | overunity | Maven flags no longer leak to pnpm providers |
-| Tool binaries skip for non-pnpm | overunity | L1 doesn't restore playwright/helm-docs |
-| `effective-flags` step | overunity | Per-provider flag routing |
-| #165 fix (skipped levels → downstream) | overunity | Downstream levels now run after skipped upstream |
-| Runner DAG (#164) | overunity | depends-on-runners: at stack level |
-| Full-reactor L1 (no -pl -am) | kie-all | 20m instead of 23m |
-| augment-assemble as extra-stack | kie-all | Parallel with pnpm, provider:maven |
-| Single-pass augment (no two-stage) | kie-all | Avoid Quarkus bootstrap errors |
-| Removed build.flags from overunity.yaml | kie-all | No more global Maven flag pollution |
-| Slice-pin rebalancing | kie-all | kie-sandbox-helm-chart→c, removed bpmn pin |
+- Runner DAG: `depends-on-runners:` at stack level, implemented in overunity, ready to use
+- augment+assemble artifact: `m2-L2-incubator-kie-augment-assemble` — uploaded by augment+assemble runner, downloaded by test slices
+- Tests skipped in L1/L2: all levels use `-DskipTests -DskipITs` — L3 is the first level that runs tests
+- Known failures expected: KIE is in migration; not all tests pass. Use `-fae`, report failures, don't gate.
