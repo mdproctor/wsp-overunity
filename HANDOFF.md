@@ -1,150 +1,110 @@
-# Session Orientation: KIE Pipeline — Full Build Verification
+# Session Orientation: KIE Pipeline Status (2026-12-31)
 
 ## First action
 
+Check if there's a recent failed full build to diagnose:
+
 ```bash
-gh run view 52857217690 --repo kie-overunity/kie-all
-```
-
-This build validates all fixes from the previous session. See **Verifying the build** below for what to look for.
-
----
-
-## What we've been trying to do
-
-### The goal
-KIE's CI pipeline took 83 minutes. We're building toward ~50m compile + ~60m full (compile + tests). The core strategy: parallel pnpm build + Java compilation, then parallel test slices that start before the pnpm build finishes.
-
-### Target pipeline structure
-
-```
-build_mode=compile (fast feedback, default):
-  L1: mvn install -T 1C, 656 modules (~26m)
-    └─ L2: pnpm build slices a/b/c/d (~27m, bottleneck)
-         + augment+assemble runner-slot (~18m)
-  Total: ~27m after L1 = ~53m wall-clock
-
-build_mode=full (complete validation, PRs/nightly):
-  L1 → L2 (same as compile)
-              │                 │
-              │                 └─ runner-slots: L3 java test slices
-              │                    (starts at ~18m via depends-on-runners,
-              │                     not waiting for pnpm at ~27m)
-              │
-              └─ L4: pnpm test slices
-                 (starts at ~27m after pnpm build, parallel with L3)
-  Total: ~27m + tests
+gh run list --repo kie-overunity/kie-all --workflow CI --limit 5
 ```
 
 ---
 
-## Problems encountered and what caused them
+## Current pipeline state
 
-### 1. Slice repin made things worse (solved)
+The KIE compile pipeline is **working and verified** as of 2026-12-31. All major infrastructure bugs are fixed. The remaining work is performance optimisation and test-level stability.
 
-**Tried:** Moved `kie-sandbox-helm-chart` from slice-a (5m48s bottleneck) to slice-c.
+### What's verified working (compile-only)
 
-**Result:** Slice-a went from 29m31s to 33m43s. New bottleneck slice-d at 33m59s.
+- **L1**: 25-27m — 656 Maven modules, single runner, `-T 1C`, quality gate flags active via `skip-quality-gates: true` in overunity.yaml
+- **L2 pnpm slices (6)**: 22-33m — 6 slices with bottleneck at 33m (slice-d or slice-f depending on balance)
+- **L2 augment+assemble**: 17-25m — Quarkus augmentation, starts with L1 as runner-slot
+- **Compile total**: ~60m wall-clock (27m + 33m)
 
-**Root cause (discovered):** `kie-sandbox-helm-chart` was pinned to slice-c but the pin was silently ignored — the package had >2 dependents so it landed in the **base** set. Base modules run on ALL slices. We weren't moving it out of slice-a; we were adding a redundant copy to slice-c.
+### What's verified fixed (overunity main as of 2026-12-31)
 
-The real bottleneck: `dmn-editor-standalone`, `bpmn-editor-standalone`, `online-editor`, and `kie-sandbox-extended-services-image` were assigned to specific slices but rebuilt transitively on EVERY slice (~12m redundant work per runner). These packages weren't detected as high-fanout because `module_graph.py` missed their dependents.
+| Fix | Commit | What it does |
+|-----|--------|-------------|
+| test_only runner-slot bug | `df71054e` | Runner-slots now pass `build_mode=test` for `mode: test` levels. Previously all runner-slots received `build_mode=full`, causing L3 Java slices to try to compile. |
+| slice-plan overwrite | on main | `generate-slices.py` runs once; all levels in one JSON |
+| build_mode leaking to scripts | on main | Build scripts see `compile`/`test`, never `full` |
+| module_graph.py base detection | on main | 72 base modules correctly detected (was 0) |
+| pnpm test detection | on main | Checks `package.json` for `test` script; `--if-present` added |
 
-**Fix:** `module_graph.py` now detects workspace deps declared as bare version numbers (`"0.0.0"`) in addition to `workspace:*`. Result: 72 base modules now correctly detected (was 0). The base runs explicitly on all slices but is no longer mistaken for slice-specific work, so slice-specific modules are properly balanced.
+### What needs verification in next full build (`build_mode=full`)
 
----
+**L3 Java test slices** — test_only fix landed 2026-12-31. Runner-slots 02-05 should now pass. Previous full builds showed them failing with "Compilation failure" because they were receiving `build_mode=full`. The fix routes them `build_mode=test`.
 
-### 2. L2 pnpm slices running in 1-2 minutes (solved)
-
-**Symptom:** With `build_mode=full`, the pnpm build slices completed in 1-2 minutes instead of 27-34 minutes. L4 TS tests failed immediately.
-
-**Root cause 1 (structural):** `reactor.yml` called `generate-slices.py --level L2`, then `--level L3`, then `--level L4` in a loop. Each call **overwrote** `slice-assignments.json` with only that level's results. The last level (L4) was the only one that survived. L2 jobs looked up `level == 'L2'` in the JSON, found nothing, logged "empty slice, skipping", and exited 0 in 1-2 minutes.
-
-**Root cause 2 (environment):** `OVERUNITY_BUILD_MODE=full` was exported to build scripts. KIE's `build-kie-tools.sh` checked this variable and skipped the actual build in `full` mode (designed for the old combined compile+test architecture where full meant "run tests only").
-
-**Fix 1:** Call `generate-slices.py` once without `--level` — single pass, single JSON with all levels.
-
-**Fix 2:** `build-level.sh` now exports `OVERUNITY_BUILD_MODE=compile` for all build levels (non-test-only), and `test` only for `mode: test` levels. `full` is a pipeline structural concept only — build scripts never see it.
-
----
-
-### 3. L4 pnpm tests detecting wrong packages (solved)
-
-**Symptom:** L4 test slices had 1 package each: `drl-vscode-extension`, `extended-services-java`, `jbpm-dev-console-commons`, `examples/process-business-calendar`. These are Maven-hybrid packages, not TypeScript test suites.
-
-**Root cause:** `assign_test_modules()` checked for `src/test/` directories — a Maven convention. TypeScript pnpm packages don't use `src/test/`; they declare a `test` script in `package.json`. The 4 detected packages happened to have embedded Maven builds with Java test directories.
-
-**Fix:** `has_test_sources()` now checks `package.json` for a `test` script first; falls back to `src/test/` for Maven modules. Added `--if-present` to `pnpm run test` so slices don't fail on packages without a test script.
+**L4 pnpm test slices** — ran in last full build but hit KIE's `perf-baseline.yaml` check (baseline never set for a new L4 level). KIE-side fix needed: update `perf-baseline.yaml` with realistic L4 timing.
 
 ---
 
-### 4. L3 depends-on-runners (implemented, unverified at scale)
+## Performance: why we're at 60m, not 50m
 
-**Goal:** Java test slices start at ~18m (after augment+assemble completes) rather than ~27m (after all pnpm slices). This saves ~10m of wall-clock on the full pipeline.
+**The bottleneck is base modules dominating slice time.** 72 pnpm packages run on EVERY slice (packages with >2 dependents in the workspace graph). These packages take ~20-25m of each slice's 33m budget. Adding more slices (we tried 4→6) redistributes the remaining work but doesn't reduce the base overhead — the bottleneck survives the change.
 
-**Implementation:** `depends-on-runners` now works at the **level** level on sliced levels — it propagates to each generated slice entry, making all 4 slices runner-slots that depend on augment+assemble. The fully-pruned constraint is relaxed for `mode: test` levels.
+**What won't work:**
+- More pnpm slices without timing data — same bottleneck, different label
+- Maven L1 sharding — incubator-kie's 656 modules are one connected component; can't split
 
-**Status:** Worked in the previous build (runner-slots 02-05, 2-5m each). Needs verification in the next full build that all fixes are in.
-
----
-
-## What we've learned (key insights)
-
-**Compile topology vs test topology are fundamentally different.** Compilation must respect the module dependency DAG. Tests are independent — each module's tests run against pre-built JARs from `~/.m2`. This means test slices can be assigned by pure load-balancing with no connectivity constraint, while compile slices must keep connected components together.
-
-**Slices get ALL code, run a subset of tests.** Each test runner checks out the full repo and downloads all build artifacts. The slice only controls *which tests execute*, not what code is available. This eliminates cross-runner artifact dependencies entirely for test levels.
-
-**`build_mode` is structural, not behavioral.** It controls which levels run (compile-only vs compile+test), not what individual build scripts do. Build scripts inside compile levels should always build — `full` mode is invisible to them.
-
-**pnpm workspace dep declarations are mixed.** The standard `workspace:*` protocol is not universal. Same-version monorepos (all packages at `0.0.0`) declare deps as bare version numbers. Without detecting this, the dependency graph is too sparse to auto-promote heavy packages to base.
-
-**The slice-plan overwrite bug was silent.** It had been there since multi-level slicing was added. Any consumer with more than one sliced level was silently losing all but the last level's slice assignments. All their L1/L2/etc pnpm slices were no-ops. The fix is a one-liner in reactor.yml.
+**What will work:**
+1. **Timing-data slice balancing** — `generate-slices.py --timing-json` already supports it. After a few full builds, dashboard stores per-job timing. Wire it to generate-slices.py for data-driven assignment. This is the primary lever for getting to 50m.
+2. **Reduce base set threshold** — currently >2 dependents → base. Raising to >5 dependents would cut the base set and reduce per-slice floor.
 
 ---
 
-## Verifying the build (52857217690)
+## Outstanding TODOs
 
-Look for these specific things:
+### KIE-side (kie-overunity/kie-all)
 
-| Check | Good | Bad |
-|-------|------|-----|
-| L2 pnpm slices timing | 20-35m | 1-2m (slice-plan still wrong) |
-| L2 slice balance | slices within 5m of each other | one slice 2× others (base detection still broken) |
-| L3 Java tests (runner-slots) | start at ~18m, 2-5m each | fail immediately (artifact missing) |
-| L4 pnpm tests | packages with `test` scripts found, `--if-present` skips others | fail immediately with "missing script" |
-| Total compile wall-clock | ~50-55m | >60m |
+| Item | Priority | Notes |
+|------|----------|-------|
+| **Verify L3 passes** next full build | High | test_only fix on overunity main; needs one full run to confirm |
+| **Update perf-baseline.yaml** for L4 | High | L4 is new; baseline was never set; KIE pipeline is erroring on a timing check |
+| **Add `build_mode=full` scheduled trigger** | Med | No way for L3/L4 to run automatically. Needs a nightly dispatch in kie-all CI |
+| **L4 test coverage** | Med | Check `total_modules_with_tests` in next full build slice-plan artifact. If <5 packages, L4 is near-no-op and should be deferred |
 
-**If L2 is still 1-2 minutes:** The slice-plan fix didn't take — check that the Prepare step is using the new overunity that calls `generate-slices.py` without `--level`.
+### Overunity (mdproctor/overunity)
 
-**If L2 is 20-35m but badly imbalanced:** The module_graph.py fix isn't being picked up. Check that all 72 base modules appear in the slice-plan (download slice-plan artifact, check `base_count`).
+| Item | Priority | Notes |
+|------|----------|-------|
+| **Wire timing-data to slice balancing** | High | Primary lever for 50m target. `generate-slices.py --timing-json` ready; needs dashboard data feed |
+| **Dashboard pipeline visualisation** | Med | #171. Shows levels, DAG, matrix-expanded entries as SVG |
+| **multi-OS/JVM matrix for kie-all** | Low | #142 landed. Add `matrix-when: [nightly]` to pipeline.yaml L3/L4 when wanted |
 
 ---
 
-## Outstanding TODOs and improvements
+## Pipeline topology
 
-### High priority (affects correctness or performance)
+```yaml
+# docs/pipeline.yaml (current)
+L1: incubator-kie, single Maven stack, level-flags include all quality gate skips
+L2: incubator-kie-tools, 6 pnpm slices (a-f)
+    + extra-stack: incubator-kie-augment-assemble (runner-slot, starts with L1)
+L3: mode: test, incubator-kie, 4 Maven test slices
+    depends-on-runners: [incubator-kie-augment-assemble]
+    → starts at ~17m, not waiting for L2 pnpm
+L4: mode: test, incubator-kie-tools, 4 pnpm test slices
+    depends-on: [L2]  → starts after pnpm build finishes
+```
 
-**L4 pnpm test coverage:** After the detection fix, how many incubator-kie-tools packages actually have `test` scripts? If it's 0 or very few, L4 is effectively a no-op and should be deferred. Check the slice-plan from the new build — if `total_modules_with_tests` is small, the L4 level isn't worth the runner overhead yet.
+Slice pins in L2:
+- `packages/dmn-editor-standalone → a` (5m38s leaf, correctly isolated)
+- `packages/kie-sandbox-helm-chart → c` (was bottleneck in slice-a)
 
-**Compile-only baseline:** The old 57m was pre-restructuring. After all fixes, the compile-only baseline should be ~L1(26m) + max(pnpm slices, augment+assemble) = ~26m + ~27m = ~53m. This is better than the 57m baseline but we haven't measured it cleanly yet. The last compile-only build (52821526991) had 33m59s bottleneck pnpm slices with the old sparse module graph. With 72 base modules now detected, the balance should improve significantly.
+---
 
-**8-slot DAG limit:** Using 5 of 8 runner-slots (augment+assemble + 4 L3 slices). If more consumers or levels need DAG runners, raise `MAX_RUNNER_DAG_SLOTS` and add corresponding slot jobs in reactor.yml.
+## Key lessons learned this session
 
-### Medium priority (quality of life)
+**Base modules dominate slice time.** 72 packages run on every slice. The heuristic (10m/package) over-estimates most packages but is roughly correct for the heavy ones. Without real timing data, adding slices just moves the bottleneck, it doesn't remove it.
 
-**kie-all `build_mode=full` trigger:** The default CI workflow uses `build_mode=compile`. For L3/L4 to run on PRs or nightly, the kie-all CI workflow needs a separate trigger or a schedule that uses `build_mode=full`. Currently there's no way for test levels to run automatically.
+**Maven can't be sharded for KIE.** The module dependency graph is one connected component. `-T 1C` already parallelises within the runner. No cross-runner Maven sharding is feasible.
 
-**pnpm test level maturity:** L4 pnpm tests assume packages have test scripts. KIE-tools may need test scripts added to its packages before L4 is meaningful. This is a KIE-tools concern, not an overunity one.
+**test_only flag must propagate to DAG slot level.** This was the biggest correctness bug. Matrix entries had `test_only: "true"` but build_runner_dag's slot entries didn't, so reactor.yml passed the wrong build_mode to all runner-slots. Fixed by hoisting test_only to slot level.
 
-**depends-on-runners optimization confirmed but further improvable:** L3 Java tests starting at ~18m (not ~27m) is a ~10m saving. If L4 ever has packages that need Maven artifacts AND TypeScript build artifacts, the dependency chain gets more complex. Keep the L3/L4 dependency structure documented.
+**run-when + DAG runners: None-guard was missing.** When a level is excluded by `run-when`, matrices[key] = None. The pruning loop iterated without checking for None, crashing with TypeError. Added guard in both locations in build_runner_dag.
 
-### Improvements to overunity (future sessions)
-
-**Timing data for slice balancing:** The heuristic estimates (10 min for any pnpm package with package.json) are crude. After a few full builds, the dashboard stores per-job timing. `generate-slices.py` already has a `--timing-json` path and `timing_data` support in `auto_distribute_test_slices`. Wire this up: download timing from Turso/dashboard and pass it to generate-slices.py for data-driven slice assignment.
-
-**Test level auto-discovery:** Currently `mode: test` levels have to be manually added to pipeline.yaml. A future improvement: `generate-slices.py --mode test` could auto-generate a companion test level for any sliced compile level, outputting a pipeline.yaml fragment.
-
-**L3 start time could improve further:** Java tests currently start at ~18m (after augment+assemble). If L1 were split into two phases (compile + test-compile), tests could start earlier. Not worth it yet — the 18m start is already ahead of pnpm.
+**6 slices didn't help without timing data.** We went from 4 to 6 slices. Bottleneck was 32m → 33m (effectively unchanged). The heuristic balancer doesn't have enough signal to distribute heavy packages well. This is the clearest evidence that timing-data-driven balancing is the next required step.
 
 ---
 
@@ -155,16 +115,3 @@ Look for these specific things:
 | `mdproctor/overunity` | `/Users/mdproctor/claude/overunity` |
 | `kie-overunity/kie-all` | `/Users/mdproctor/claude/kie/kie-all` |
 | Workspace | `/Users/mdproctor/claude/public/overunity` |
-
-## Recent overunity commits (this session)
-
-```
-a36ca3b fix(slice-plan): generate all levels in one pass + pnpm test fixes + docs
-53da509 fix(build-mode): build scripts see compile/test, never full
-0dcc65d fix(pnpm/module-graph): detect workspace deps declared as bare version numbers
-37547571 feat(test-levels): build_mode gating + level-level depends-on-runners for slices
-f1c82831 feat(test-levels): add mode: test for parallel test slicing
-e33f726 feat(pnpm/healthcheck): validate slice-pins config at commit time (pre-session)
-```
-</content>
-</invoke>
