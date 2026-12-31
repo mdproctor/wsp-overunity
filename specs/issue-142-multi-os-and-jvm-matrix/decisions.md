@@ -38,3 +38,18 @@
 **Sources:** compute-matrices.py level gating (`build_mode not in ('full', 'test')`)
 **Exploration:** quick
 **Status:** captured
+
+---
+
+## D4: Matrix expansion disables depends_on_runners (runner-slots → regular level jobs)
+
+**Choice:** When a test level's matrix IS expanded (build_mode in matrix-when), `depends_on_runners` is NOT propagated to the matrix entries. The expanded entries become a regular level matrix job (waits for the previous level to complete). When matrix is NOT expanded (single combo), `depends_on_runners` propagates normally → runner-slot jobs → 10m time saving from early start.
+**Alternatives:**
+- Raise MAX_RUNNER_DAG_SLOTS to accommodate full expansion (e.g. 36 slots for 4 slices × 9 combos). Requires pre-declaring 36 runner-slot jobs in reactor.yml — impractical at scale.
+- Prohibit matrix on levels with depends-on-runners — too restrictive, blocks the KIE use case.
+**Rationale:** Nightly builds are not time-sensitive; dropping the 10m early-start optimization is acceptable. Full builds (single combo, matrix off) retain the optimization. Keeps DAG slots within the 8-slot limit. Zero reactor.yml structural changes.
+**Trade-offs:** On matrix-expanded builds, L3 Java tests start after L2 pnpm completes (~27m) instead of ~18m. Acceptable for nightly.
+**Depends on:** D2 (matrix-when), D3 (run-when)
+**Sources:** build_runner_dag() slot limit (MAX_RUNNER_DAG_SLOTS=8); reactor.yml runner-slot-01..08 pre-declarations
+**Exploration:** quick
+**Status:** captured
