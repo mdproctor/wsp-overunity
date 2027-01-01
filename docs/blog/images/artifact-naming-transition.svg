@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 700 200" font-family="system-ui, -apple-system, sans-serif" font-size="13">
+  <defs>
+    <marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#666"/>
+    </marker>
+  </defs>
+
+  <text x="350" y="24" text-anchor="middle" font-size="15" font-weight="bold" fill="#333">Artifact Naming Transition</text>
+
+  <!-- Upload side -->
+  <rect x="30" y="50" width="200" height="60" rx="6" fill="#e8f5e9" stroke="#27ae60" stroke-width="1.5"/>
+  <text x="130" y="72" text-anchor="middle" font-weight="600" fill="#333">Upload (new runs)</text>
+  <text x="130" y="92" text-anchor="middle" font-size="12" fill="#27ae60" font-weight="bold">artifacts-L1-engine</text>
+
+  <!-- Arrow -->
+  <line x1="230" y1="80" x2="290" y2="80" stroke="#666" marker-end="url(#ar)"/>
+
+  <!-- Download side -->
+  <rect x="295" y="40" width="200" height="80" rx="6" fill="#e3f2fd" stroke="#2980b9" stroke-width="1.5"/>
+  <text x="395" y="62" text-anchor="middle" font-weight="600" fill="#333">Download</text>
+  <text x="395" y="84" text-anchor="middle" font-size="12" fill="#2980b9">pattern: artifacts-*</text>
+  <text x="395" y="104" text-anchor="middle" font-size="11" fill="#999">+ fallback: m2-*</text>
+
+  <!-- Arrow -->
+  <line x1="495" y1="80" x2="530" y2="80" stroke="#666" marker-end="url(#ar)"/>
+
+  <!-- Merge side -->
+  <rect x="535" y="50" width="140" height="60" rx="6" fill="#fff3e0" stroke="#e67e22" stroke-width="1.5"/>
+  <text x="605" y="72" text-anchor="middle" font-weight="600" fill="#333">Merge</text>
+  <text x="605" y="92" text-anchor="middle" font-size="11" fill="#666">provider_restore_artifacts</text>
+
+  <!-- Bottom: backward compat explanation -->
+  <rect x="30" y="140" width="645" height="48" rx="6" fill="#f8f9fa" stroke="#dee2e6"/>
+  <text x="50" y="160" font-size="11" fill="#555">source_run_id resume: old runs uploaded as m2-* → fallback download step catches them</text>
+  <text x="50" y="178" font-size="11" fill="#555">New runs: both upload and primary download use artifacts-* → clean path, no fallback needed</text>
+</svg>

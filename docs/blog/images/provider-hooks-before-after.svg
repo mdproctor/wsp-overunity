@@ -1,0 +1,86 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 420" font-family="system-ui, -apple-system, sans-serif" font-size="13">
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#666"/>
+    </marker>
+  </defs>
+
+  <!-- Before side -->
+  <text x="200" y="24" text-anchor="middle" font-size="15" font-weight="bold" fill="#c0392b">Before</text>
+
+  <rect x="30" y="40" width="340" height="50" rx="6" fill="#ffeaea" stroke="#c0392b" stroke-width="1.5"/>
+  <text x="200" y="60" text-anchor="middle" font-weight="600" fill="#333">reactor.yml / build-level.yml</text>
+  <text x="200" y="76" text-anchor="middle" font-size="11" fill="#666">42 hardcoded provider references</text>
+
+  <line x1="200" y1="90" x2="200" y2="110" stroke="#666" marker-end="url(#arrow)"/>
+
+  <rect x="60" y="115" width="120" height="36" rx="4" fill="#ffeaea" stroke="#c0392b"/>
+  <text x="120" y="138" text-anchor="middle" font-size="11" fill="#333">case maven|gradle</text>
+
+  <rect x="200" y="115" width="80" height="36" rx="4" fill="#ffeaea" stroke="#c0392b"/>
+  <text x="240" y="138" text-anchor="middle" font-size="11" fill="#333">~/.m2</text>
+
+  <rect x="295" y="115" width="60" height="36" rx="4" fill="#ffeaea" stroke="#c0392b"/>
+  <text x="325" y="138" text-anchor="middle" font-size="11" fill="#333">m2-*</text>
+
+  <line x1="120" y1="151" x2="120" y2="175" stroke="#666" marker-end="url(#arrow)"/>
+  <line x1="240" y1="151" x2="240" y2="175" stroke="#666" marker-end="url(#arrow)"/>
+  <line x1="325" y1="151" x2="325" y2="175" stroke="#666" marker-end="url(#arrow)"/>
+
+  <rect x="30" y="180" width="150" height="36" rx="4" fill="#fff3e0" stroke="#e67e22"/>
+  <text x="105" y="203" text-anchor="middle" font-size="11" fill="#333">maven/provider.sh</text>
+
+  <rect x="200" y="180" width="150" height="36" rx="4" fill="#e8f5e9" stroke="#27ae60"/>
+  <text x="275" y="203" text-anchor="middle" font-size="11" fill="#333">npm/provider.sh</text>
+
+  <text x="200" y="240" text-anchor="middle" font-size="11" fill="#999">Every new provider = edit 3 YAML files</text>
+
+  <!-- After side -->
+  <text x="600" y="24" text-anchor="middle" font-size="15" font-weight="bold" fill="#27ae60">After</text>
+
+  <rect x="430" y="40" width="340" height="50" rx="6" fill="#e8f5e9" stroke="#27ae60" stroke-width="1.5"/>
+  <text x="600" y="60" text-anchor="middle" font-weight="600" fill="#333">reactor.yml / build-level.yml</text>
+  <text x="600" y="76" text-anchor="middle" font-size="11" fill="#666">0 hardcoded provider references</text>
+
+  <line x1="600" y1="90" x2="600" y2="110" stroke="#666" marker-end="url(#arrow)"/>
+
+  <rect x="480" y="115" width="240" height="36" rx="4" fill="#e3f2fd" stroke="#2980b9"/>
+  <text x="600" y="138" text-anchor="middle" font-size="11" fill="#333">provider_needs_jdk? provider_needs_node?</text>
+
+  <line x1="600" y1="151" x2="600" y2="175" stroke="#666" marker-end="url(#arrow)"/>
+
+  <rect x="430" y="180" width="100" height="36" rx="4" fill="#fff3e0" stroke="#e67e22"/>
+  <text x="480" y="203" text-anchor="middle" font-size="11" fill="#333">maven</text>
+
+  <rect x="540" y="180" width="70" height="36" rx="4" fill="#e8f5e9" stroke="#27ae60"/>
+  <text x="575" y="203" text-anchor="middle" font-size="11" fill="#333">npm</text>
+
+  <rect x="620" y="180" width="70" height="36" rx="4" fill="#f3e5f5" stroke="#8e24aa"/>
+  <text x="655" y="203" text-anchor="middle" font-size="11" fill="#333">rust</text>
+
+  <rect x="700" y="180" width="60" height="36" rx="4" fill="#fff8e1" stroke="#f9a825"/>
+  <text x="730" y="203" text-anchor="middle" font-size="11" fill="#333">new?</text>
+
+  <text x="600" y="240" text-anchor="middle" font-size="11" fill="#27ae60">New provider = implement provider.sh only</text>
+
+  <!-- Divider -->
+  <line x1="400" y1="10" x2="400" y2="250" stroke="#ddd" stroke-dasharray="4"/>
+
+  <!-- Bottom: hooks table -->
+  <rect x="30" y="270" width="740" height="140" rx="6" fill="#f8f9fa" stroke="#dee2e6"/>
+  <text x="400" y="292" text-anchor="middle" font-size="13" font-weight="bold" fill="#333">9 Provider Lifecycle Hooks</text>
+
+  <text x="50" y="316" font-size="11" fill="#555">provider_needs_jdk()</text>
+  <text x="230" y="316" font-size="11" fill="#555">provider_needs_node()</text>
+  <text x="430" y="316" font-size="11" fill="#555">provider_setup_toolchain()</text>
+  <text x="650" y="316" font-size="11" fill="#555">provider_configure_settings()</text>
+
+  <text x="50" y="340" font-size="11" fill="#555">provider_cache_key_pattern()</text>
+  <text x="230" y="340" font-size="11" fill="#555">provider_accepts_build_flags()</text>
+  <text x="430" y="340" font-size="11" fill="#555">provider_purge_stale()</text>
+  <text x="650" y="340" font-size="11" fill="#555">provider_warm_dependencies()</text>
+
+  <text x="400" y="370" text-anchor="middle" font-size="11" fill="#555">provider_module_exists()</text>
+
+  <text x="400" y="400" text-anchor="middle" font-size="11" fill="#999">Exit-code convention: 0 = yes (capability present), 1 = no</text>
+</svg>

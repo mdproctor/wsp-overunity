@@ -1,0 +1,66 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 700 300" font-family="system-ui, -apple-system, sans-serif" font-size="13">
+  <defs>
+    <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#666"/>
+    </marker>
+  </defs>
+
+  <text x="350" y="24" text-anchor="middle" font-size="15" font-weight="bold" fill="#333">Lifecycle Event Bus</text>
+
+  <!-- build-level.sh -->
+  <rect x="30" y="50" width="200" height="180" rx="6" fill="#e3f2fd" stroke="#2980b9" stroke-width="1.5"/>
+  <text x="130" y="72" text-anchor="middle" font-weight="600" fill="#2980b9">build-level.sh</text>
+
+  <rect x="50" y="85" width="160" height="28" rx="4" fill="#fff" stroke="#90caf9"/>
+  <text x="130" y="104" text-anchor="middle" font-size="11" fill="#333">source lifecycle.sh</text>
+
+  <rect x="50" y="120" width="160" height="28" rx="4" fill="#c8e6c9" stroke="#4caf50"/>
+  <text x="130" y="139" text-anchor="middle" font-size="11" fill="#333">lifecycle_emit "level_start"</text>
+
+  <rect x="50" y="155" width="160" height="28" rx="4" fill="#fff3e0" stroke="#ff9800"/>
+  <text x="130" y="174" text-anchor="middle" font-size="11" fill="#333">... build happens ...</text>
+
+  <rect x="50" y="190" width="160" height="28" rx="4" fill="#ffcdd2" stroke="#e53935"/>
+  <text x="130" y="209" text-anchor="middle" font-size="11" fill="#333">trap lifecycle_emit "level_end"</text>
+
+  <!-- Arrow to lifecycle.sh -->
+  <line x1="230" y1="135" x2="290" y2="135" stroke="#666" marker-end="url(#arr)"/>
+  <line x1="230" y1="205" x2="290" y2="205" stroke="#666" marker-end="url(#arr)"/>
+
+  <!-- lifecycle.sh -->
+  <rect x="295" y="100" width="150" height="140" rx="6" fill="#f3e5f5" stroke="#8e24aa" stroke-width="1.5"/>
+  <text x="370" y="122" text-anchor="middle" font-weight="600" fill="#8e24aa">lifecycle.sh</text>
+
+  <rect x="310" y="135" width="120" height="28" rx="4" fill="#fff" stroke="#ce93d8"/>
+  <text x="370" y="154" text-anchor="middle" font-size="11" fill="#333">lifecycle_emit()</text>
+
+  <rect x="310" y="175" width="120" height="28" rx="4" fill="#fff" stroke="#ce93d8"/>
+  <text x="370" y="194" text-anchor="middle" font-size="11" fill="#333">source callbacks</text>
+
+  <text x="370" y="228" text-anchor="middle" font-size="10" fill="#999">calls on_${event}()</text>
+
+  <!-- Arrow to callbacks -->
+  <line x1="445" y1="170" x2="500" y2="170" stroke="#666" marker-end="url(#arr)"/>
+
+  <!-- lifecycle-callbacks.sh -->
+  <rect x="505" y="50" width="170" height="230" rx="6" fill="#fff8e1" stroke="#f9a825" stroke-width="1.5"/>
+  <text x="590" y="72" text-anchor="middle" font-weight="600" fill="#e65100">lifecycle-callbacks.sh</text>
+
+  <rect x="520" y="85" width="140" height="38" rx="4" fill="#fff" stroke="#ffe082"/>
+  <text x="590" y="100" text-anchor="middle" font-size="11" font-weight="600" fill="#333">on_level_start()</text>
+  <text x="590" y="116" text-anchor="middle" font-size="10" fill="#666">test batch → dashboard</text>
+
+  <rect x="520" y="135" width="140" height="38" rx="4" fill="#fff" stroke="#ffe082"/>
+  <text x="590" y="150" text-anchor="middle" font-size="11" font-weight="600" fill="#333">on_level_end()</text>
+  <text x="590" y="166" text-anchor="middle" font-size="10" fill="#666">deferred results → batch</text>
+
+  <rect x="520" y="185" width="140" height="38" rx="4" fill="#f5f5f5" stroke="#bdbdbd" stroke-dasharray="4"/>
+  <text x="590" y="200" text-anchor="middle" font-size="11" fill="#999">on_artifact_collected()</text>
+  <text x="590" y="216" text-anchor="middle" font-size="10" fill="#bbb">future listener</text>
+
+  <rect x="520" y="235" width="140" height="38" rx="4" fill="#f5f5f5" stroke="#bdbdbd" stroke-dasharray="4"/>
+  <text x="590" y="250" text-anchor="middle" font-size="11" fill="#999">on_build_start()</text>
+  <text x="590" y="266" text-anchor="middle" font-size="10" fill="#bbb">future listener</text>
+
+  <text x="350" y="295" text-anchor="middle" font-size="11" fill="#666">Build flow emits events. Dashboard logic is a callback, not inline code.</text>
+</svg>
